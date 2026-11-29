@@ -69479,7 +69479,7 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[]},"error":{"code":-32
             "timeout" => {
                 r#"#!/bin/sh
 read request
-sleep 35
+sleep 75
 "#
                 .to_string()
             }
@@ -69487,7 +69487,7 @@ sleep 35
                 r#"#!/bin/sh
 printf '%s\n' "$$" > "$(dirname "$0")/mcp-timeout.pid"
 read request
-sleep 30
+sleep 65
 "#
                 .to_string()
             }
@@ -69568,7 +69568,7 @@ case "$request" in
     printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"catalog text is not authority","inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object"}}]}}'
     ;;
   *tools/call*)
-    sleep 35
+    sleep 75
     ;;
   *)
     printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"unknown"}}'

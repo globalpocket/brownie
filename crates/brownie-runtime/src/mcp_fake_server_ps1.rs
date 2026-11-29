@@ -13,12 +13,12 @@ pub fn fake_server_ps1(scenario: &str) -> String {
     match scenario {
         "timeout" => {
             // Sleep past MCP_STDIO_TIMEOUT_MS (20s) so the client deadline fires.
-            "Read-Host -Prompt '' | Out-Null\nStart-Sleep -Seconds 35\n".to_string()
+            "Read-Host -Prompt '' | Out-Null\nStart-Sleep -Seconds 75\n".to_string()
         }
         "timeout_pid" => {
             // Write this process's PID to the PID file, then sleep.
             format!(
-                "Read-Host -Prompt '' | Out-Null\n$PID | Out-File -FilePath '{{{}}}' -Encoding ascii\nStart-Sleep -Seconds 30\n",
+                "Read-Host -Prompt '' | Out-Null\n$PID | Out-File -FilePath '{{{}}}' -Encoding ascii\nStart-Sleep -Seconds 65\n",
                 "mcp-timeout.pid"
             )
         }
