@@ -16,18 +16,20 @@ pub fn fake_server_ps1(scenario: &str) -> String {
             "Read-Host -Prompt '' | Out-Null\nStart-Sleep -Seconds 75\n".to_string()
         }
         "timeout_pid" => {
-            // Write this process's PID to the PID file, then sleep.
+            // Write this process's PID to the PID file next to the script, then sleep.
             format!(
-                "Read-Host -Prompt '' | Out-Null\n$PID | Out-File -FilePath '{{{}}}' -Encoding ascii\nStart-Sleep -Seconds 65\n",
-                "mcp-timeout.pid"
+                "Read-Host -Prompt '' | Out-Null\n$dir = Split-Path -Parent $MyInvocation.MyCommand.Path\n$PID | Out-File -FilePath (Join-Path $dir '{name}') -Encoding ascii\nStart-Sleep -Seconds 65\n",
+                name = "mcp-timeout.pid"
             )
         }
         "oversized_no_newline_pid" => {
-            // Write PID, output a large response with no trailing newline, then sleep.
+            // Write PID next to the script, output a large response with no
+            // trailing newline, then sleep.
             let big = "x".repeat(163840);
             format!(
                 "Read-Host -Prompt '' | Out-Null\n\
-                 $PID | Out-File -FilePath 'mcp-oversized.pid' -Encoding ascii\n\
+                 $dir = Split-Path -Parent $MyInvocation.MyCommand.Path\n\
+                 $PID | Out-File -FilePath (Join-Path $dir 'mcp-oversized.pid') -Encoding ascii\n\
                  $bytes = [System.Text.Encoding]::UTF8.GetBytes('{big}')\n\
                  [System.Console]::OpenStandardOutput().Write($bytes, 0, $bytes.Length)\n\
                  Start-Sleep -Seconds 30\n"

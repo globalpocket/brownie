@@ -143,9 +143,18 @@ pub(super) fn handle_tool_execute(id: Value, params: Option<Value>) -> JsonRpcRe
         Err(message) => return error_response(id, -32602, &message),
     };
     if mcp_client::split_normalized_tool_id(&params.tool_id).is_some() {
+        let input_keys: Vec<String> = params
+            .input
+            .as_object()
+            .map(|o| o.keys().cloned().collect())
+            .unwrap_or_default();
         return match execute_mcp_tool(params) {
             Ok(result) => result_response(id, json!(result)),
-            Err(error) => error_response(id, -32603, &format!("internal error: {error}")),
+            Err(error) => error_response(
+                id,
+                -32603,
+                &format!("internal error: {error} [input_keys={input_keys:?}]"),
+            ),
         };
     }
     let Some(definition) = BuiltinToolRegistry::get(&params.tool_id) else {

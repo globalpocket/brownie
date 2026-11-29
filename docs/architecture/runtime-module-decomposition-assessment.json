@@ -63,7 +63,7 @@
         "diagnostics_mentions": 0
       },
       "crates/brownie-runtime/src/controlled_tool_execution.rs": {
-        "line_count": 6368,
+        "line_count": 6377,
         "public_items": 69,
         "private_items": 62,
         "state_mutation_mentions": 48,
