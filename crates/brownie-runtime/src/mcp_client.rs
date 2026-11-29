@@ -880,6 +880,15 @@ fn validate_executable_permissions(_metadata: &std::fs::Metadata) -> Result<()> 
 
 fn configure_hardened_mcp_stdio_process(command: &mut Command) {
     command.env_clear();
+    #[cfg(windows)]
+    {
+        // Windows PowerShell 5.1 requires a minimal CLR environment.
+        for key in ["WINDIR", "SYSTEMROOT", "PATH", "PATHEXT", "TMP", "TEMP"] {
+            if let Ok(value) = std::env::var(key) {
+                command.env(key, value);
+            }
+        }
+    }
     command.current_dir(mcp_stdio_neutral_cwd());
 }
 
@@ -946,7 +955,7 @@ fn secret_reference_fingerprints(config: &ModePackMcpServerConfig) -> Vec<String
 fn mcp_stdio_neutral_cwd() -> &'static Path {
     #[cfg(windows)]
     {
-        Path::new(r"C:\")
+        Path::new(r"C:\Windows")
     }
     #[cfg(not(windows))]
     {
