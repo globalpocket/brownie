@@ -66930,11 +66930,9 @@ content-length: {}
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
 
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use MCP safely","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id");
         let response = handle_tool_execute(
             json!(2),
@@ -66975,11 +66973,9 @@ content-length: {}
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
 
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use bounded MCP result context","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id");
         let response = handle_tool_execute(
             json!(2),
@@ -67039,11 +67035,9 @@ content-length: {}
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
 
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use MCP safely","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id");
         let response = handle_tool_execute(
             json!(2),
@@ -67091,11 +67085,9 @@ content-length: {}
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
 
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use MCP safely","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id");
         let response = handle_tool_execute(
             json!(2),
@@ -67149,11 +67141,9 @@ content-length: {}
             commit_trusted_mcp_active_snapshot(temp.path());
             let _cwd = super::tests::CwdGuard::enter(temp.path());
 
-            let start = parse_line(
+            let start = task_start_result(
                 r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use MCP safely","mode_id":"reviewer"}}"#,
-            )
-            .result
-            .unwrap_or_else(|| panic!("task start for {scenario}"));
+            );
             let task_id = start["task_id"].as_str().expect("task id");
             let response = handle_tool_execute(
                 json!(2),
@@ -67199,11 +67189,9 @@ content-length: {}
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
 
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use conformant MCP metadata","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id");
         let response = handle_tool_execute(
             json!(2),
@@ -67233,11 +67221,9 @@ content-length: {}
         );
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use MCP through tool intent","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id");
         let allowed = handle_tool_intent_parse(
             json!(2),
@@ -67290,11 +67276,9 @@ content-length: {}
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
         std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
 
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use MCP search_code through the normal agent loop","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id");
         let run_id = start["run_id"].as_str().expect("run id");
         let run = parse_line(&format!(
@@ -67387,11 +67371,9 @@ content-length: {}
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
         std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
 
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use MCP search_code through the normal agent loop","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id");
         let run_id = start["run_id"].as_str().expect("run id");
         let run = parse_line(&format!(
@@ -67550,11 +67532,9 @@ content-length: {}
         let root = std::env::var_os("BROWNIE_WORKSPACE_ROOT").expect("workspace root");
         let root = std::path::PathBuf::from(root);
         let _cwd = super::tests::CwdGuard::enter(&root);
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Abort after durable MCP tool evidence before terminal task record","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id");
         let run = parse_line(&format!(
             r#"{{"jsonrpc":"2.0","id":2,"method":"task.run","params":{{"task_id":"{task_id}"}}}}"#
@@ -67681,11 +67661,9 @@ content-length: {}
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
         std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
 
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use git status result context to identify the unknown changed file","mode_id":"implementer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id");
         let run_id = start["run_id"].as_str().expect("run id");
         let run = parse_line(&format!(
@@ -67769,11 +67747,9 @@ content-length: {}
         );
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use MCP safely","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id");
 
         let outside_allow_list = handle_tool_execute(
@@ -67813,11 +67789,9 @@ content-length: {}
         );
         commit_trusted_mcp_active_snapshot(no_capability_temp.path());
         let _cwd = super::tests::CwdGuard::enter(no_capability_temp.path());
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":4,"method":"task.start","params":{"goal":"Denied MCP","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id");
         let denied = handle_tool_execute(
             json!(5),
@@ -67846,11 +67820,9 @@ content-length: {}
         );
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use MCP safely","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id").to_string();
 
         let denied = handle_tool_execute(
@@ -67890,11 +67862,9 @@ content-length: {}
         );
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use schema-validated MCP safely","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id").to_string();
 
         let valid = handle_tool_execute(
@@ -68000,11 +67970,9 @@ content-length: {}
             );
             commit_trusted_mcp_active_snapshot(temp.path());
             let _cwd = super::tests::CwdGuard::enter(temp.path());
-            let start = parse_line(
+            let start = task_start_result(
                 r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use output schema MCP safely","mode_id":"reviewer"}}"#,
-            )
-            .result
-            .unwrap_or_else(|| panic!("task start for {scenario}"));
+            );
             let task_id = start["task_id"].as_str().expect("task id").to_string();
 
             let response = handle_tool_execute(
@@ -68055,11 +68023,9 @@ content-length: {}
         );
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use MCP safely","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id").to_string();
         let run_id = start["run_id"].as_str().expect("run id").to_string();
 
@@ -68161,11 +68127,9 @@ content-length: {}
         );
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use MCP safely","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id").to_string();
         let run_id = start["run_id"].as_str().expect("run id").to_string();
         let approval = parse_line(&format!(
@@ -68253,11 +68217,9 @@ content-length: {}
         );
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use MCP safely","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id").to_string();
         let run_id = start["run_id"].as_str().expect("run id").to_string();
         let approval = parse_line(&format!(
@@ -68334,11 +68296,9 @@ content-length: {}
         );
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use MCP safely","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id").to_string();
 
         let approval = parse_line(&format!(
@@ -68388,11 +68348,9 @@ content-length: {}
         );
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Recover stale MCP claim lock","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id").to_string();
         let run_id = start["run_id"].as_str().expect("run id").to_string();
         let approval = parse_line(&format!(
@@ -68458,11 +68416,9 @@ content-length: {}
                 .as_slice()
             )
         );
-        let start = parse_line(&format!(
+        let start = task_start_result(&format!(
             r#"{{"jsonrpc":"2.0","id":1,"method":"task.start","params":{{"goal":"{objective}","mode_id":"reviewer"}}}}"#
-        ))
-        .result
-        .expect("task start");
+        ));
         let task_id = start["task_id"].as_str().expect("task id").to_string();
         let run_id = start["run_id"].as_str().expect("run id").to_string();
         let store = BrownieStore::new(temp.path());
@@ -68597,11 +68553,9 @@ content-length: {}
         );
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use MCP safely","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id").to_string();
 
         let denied = handle_tool_execute(
@@ -68686,11 +68640,9 @@ content-length: {}
         );
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use MCP safely","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id").to_string();
 
         let denied = handle_tool_execute(
@@ -68855,11 +68807,9 @@ content-length: {}
         );
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use MCP safely","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id").to_string();
 
         let store = BrownieStore::new(temp.path());
@@ -69021,11 +68971,9 @@ content-length: {}
         );
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use MCP safely","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id").to_string();
 
         let first = handle_tool_execute(
@@ -69072,11 +69020,9 @@ content-length: {}
         );
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use MCP safely","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id").to_string();
 
         write_changed_schema_mcp_server(&fake_server);
@@ -69112,11 +69058,9 @@ content-length: {}
         );
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use MCP safely","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id").to_string();
 
         let failing_server = write_fake_mcp_server(temp.path(), "exit");
@@ -69158,11 +69102,9 @@ content-length: {}
         );
         let activation_a = commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use activation A MCP config","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id").to_string();
 
         let replacement_server = write_fake_mcp_server(temp.path(), "exit");
@@ -69210,11 +69152,9 @@ content-length: {}
         );
         let activation_a = commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use activation A MCP config","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id").to_string();
 
         let replacement_server = write_fake_mcp_server(temp.path(), "ok");
@@ -69267,11 +69207,9 @@ content-length: {}
         );
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use annotated MCP safely","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id").to_string();
         let run_id = start["run_id"].as_str().expect("run id");
 
@@ -69335,11 +69273,9 @@ content-length: {}
             );
             commit_trusted_mcp_active_snapshot(temp.path());
             let _cwd = super::tests::CwdGuard::enter(temp.path());
-            let start = parse_line(
+            let start = task_start_result(
                 r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use annotated MCP safely","mode_id":"reviewer"}}"#,
-            )
-            .result
-            .unwrap_or_else(|| panic!("task start for {scenario}"));
+            );
             let task_id = start["task_id"].as_str().expect("task id").to_string();
 
             let response = handle_tool_execute(
@@ -69414,11 +69350,9 @@ content-length: {}
         );
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use MCP safely","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let run_id = start["run_id"].as_str().expect("run id");
         let events = BrownieStore::new(temp.path())
             .tasks()
@@ -70074,6 +70008,12 @@ esac
             serde_json::to_string(&pack).expect("modepack json"),
         )
         .expect("modepack");
+    }
+
+    fn task_start_result(line: &str) -> serde_json::Value {
+        let _r = parse_line(line);
+        _r.result
+            .unwrap_or_else(|| panic!("task start: {:#?}", _r.error))
     }
 
     fn write_fake_mcp_server(
