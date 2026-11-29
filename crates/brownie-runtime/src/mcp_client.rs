@@ -698,7 +698,7 @@ fn stdio_request(
         .args(&config.args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+        .stderr(Stdio::piped());
     configure_hardened_mcp_stdio_process(&mut command);
     configure_mcp_secret_environment(&mut command, config, secret_resolver)?;
     configure_process_tree_timeout(&mut command);
@@ -745,7 +745,27 @@ fn stdio_request(
     wait_for_stdio_child_exit_or_timeout(&mut child, deadline)?;
     let _ = reader.join();
     if line.trim().is_empty() {
-        bail!("MCP stdio server returned empty response");
+        let mut stderr_text = String::new();
+        if let Some(mut stderr) = child.stderr.take() {
+            use std::io::Read as _;
+            let mut buf = [0_u8; 4096];
+            loop {
+                match stderr.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        stderr_text.push_str(&String::from_utf8_lossy(&buf[..n.min(1024)]));
+                        if stderr_text.len() > 2048 {
+                            break;
+                        }
+                    }
+                    Err(_) => break,
+                }
+            }
+        }
+        bail!(
+            "MCP stdio server returned empty response; stderr={}",
+            stderr_text.trim()
+        );
     }
     serde_json::from_str(&line).context("MCP stdio response is not valid JSON")
 }
