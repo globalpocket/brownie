@@ -3291,8 +3291,7 @@ fn atomic_replace_file(tmp_path: &std::path::Path, path: &std::path::Path) -> Re
     // transient path-resolution failures (os error 3) on MoveFileExW when
     // the temp directory is under heavy concurrent test load.
     let flags = MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH;
-    let mut last_error =
-        std::io::Error::new(std::io::ErrorKind::Other, "MoveFileExW not attempted");
+    let mut last_error = std::io::Error::other("MoveFileExW not attempted");
     for attempt in 0..5 {
         let moved = unsafe { MoveFileExW(existing.as_ptr(), new.as_ptr(), flags) };
         if moved != 0 {
