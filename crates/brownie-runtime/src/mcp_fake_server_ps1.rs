@@ -13,12 +13,12 @@ pub fn fake_server_ps1(scenario: &str) -> String {
     match scenario {
         "timeout" => {
             // Sleep past MCP_STDIO_TIMEOUT_MS (20s) so the client deadline fires.
-            "Read-Host -Prompt '' | Out-Null\nStart-Sleep -Seconds 105\n".to_string()
+            "Read-Host -Prompt '' | Out-Null\nStart-Sleep -Seconds 180\n".to_string()
         }
         "timeout_pid" => {
             // Write this process's PID to the PID file next to the script, then sleep.
             format!(
-                "Read-Host -Prompt '' | Out-Null\n$dir = Split-Path -Parent $MyInvocation.MyCommand.Path\n$PID | Out-File -FilePath (Join-Path $dir '{name}') -Encoding ascii\nStart-Sleep -Seconds 95\n",
+                "Read-Host -Prompt '' | Out-Null\n$dir = Split-Path -Parent $MyInvocation.MyCommand.Path\n$PID | Out-File -FilePath (Join-Path $dir '{name}') -Encoding ascii\nStart-Sleep -Seconds 160\n",
                 name = "mcp-timeout.pid"
             )
         }
@@ -32,7 +32,7 @@ pub fn fake_server_ps1(scenario: &str) -> String {
                  $PID | Out-File -FilePath (Join-Path $dir 'mcp-oversized.pid') -Encoding ascii\n\
                  $bytes = [System.Text.Encoding]::UTF8.GetBytes('{big}')\n\
                  [System.Console]::OpenStandardOutput().Write($bytes, 0, $bytes.Length)\n\
-                 Start-Sleep -Seconds 30\n"
+                 Start-Sleep -Seconds 180\n"
             )
         }
         "exit" => "exit 7\n".to_string(),

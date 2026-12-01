@@ -68061,7 +68061,7 @@ content-length: {}
             .expect("approval id fingerprint")
             .starts_with("sha256:"));
 
-        let executed = handle_tool_execute(
+        let __resp = handle_tool_execute(
             json!(3),
             Some(json!({
                 "task_id": task_id,
@@ -68069,9 +68069,10 @@ content-length: {}
                 "tool_id": "mcp.github.search_code",
                 "input": {"query": "bounded"}
             })),
-        )
-        .result
-        .expect("approved execution result");
+        );
+        let executed = __resp
+            .result
+            .unwrap_or_else(|| panic!("approved execution result: error={:?}", __resp.error));
         assert_eq!(executed["status"], json!("Completed"));
         assert_eq!(
             executed["output"]["mcp_approval_binding"]["status"],
@@ -68142,7 +68143,7 @@ content-length: {}
         let request_a_task_id = task_id.clone();
         let request_b_task_id = task_id.clone();
         let handle_a = std::thread::spawn(move || {
-            handle_tool_execute(
+            let __r = handle_tool_execute(
                 json!("a"),
                 Some(json!({
                     "task_id": request_a_task_id,
@@ -68150,12 +68151,12 @@ content-length: {}
                     "tool_id": "mcp.github.search_code",
                     "input": {"query": "bounded"}
                 })),
-            )
-            .result
-            .expect("first execution response")
+            );
+            __r.result
+                .unwrap_or_else(|| panic!("first execution response: error={:?}", __r.error))
         });
         let handle_b = std::thread::spawn(move || {
-            handle_tool_execute(
+            let __r = handle_tool_execute(
                 json!("b"),
                 Some(json!({
                     "task_id": request_b_task_id,
@@ -68163,9 +68164,9 @@ content-length: {}
                     "tool_id": "mcp.github.search_code",
                     "input": {"query": "bounded"}
                 })),
-            )
-            .result
-            .expect("second execution response")
+            );
+            __r.result
+                .unwrap_or_else(|| panic!("second execution response: error={:?}", __r.error))
         });
         let first = handle_a.join().expect("first thread");
         let second = handle_b.join().expect("second thread");
@@ -68229,7 +68230,7 @@ content-length: {}
         .expect("approval result");
         assert_eq!(approval["status"], json!("approved"));
 
-        let failed = handle_tool_execute(
+        let __resp = handle_tool_execute(
             json!(3),
             Some(json!({
                 "task_id": task_id,
@@ -68237,16 +68238,17 @@ content-length: {}
                 "tool_id": "mcp.github.search_code",
                 "input": {"query": "bounded"}
             })),
-        )
-        .result
-        .expect("timeout execution result");
+        );
+        let failed = __resp
+            .result
+            .unwrap_or_else(|| panic!("timeout execution result: error={:?}", __resp.error));
         assert_eq!(failed["status"], json!("Failed"));
         assert_eq!(
             failed["output"]["mcp_approval_binding"]["status"],
             json!("outcome_unknown")
         );
 
-        let denied = handle_tool_execute(
+        let __resp = handle_tool_execute(
             json!(4),
             Some(json!({
                 "task_id": task_id,
@@ -68254,9 +68256,10 @@ content-length: {}
                 "tool_id": "mcp.github.search_code",
                 "input": {"query": "bounded"}
             })),
-        )
-        .result
-        .expect("outcome unknown reuse denied");
+        );
+        let denied = __resp
+            .result
+            .unwrap_or_else(|| panic!("outcome unknown reuse denied: error={:?}", __resp.error));
         assert_eq!(denied["status"], json!("Denied"));
         assert!(denied["output"]["reason"]
             .as_str()
@@ -68370,7 +68373,7 @@ content-length: {}
             .join(format!("mcp-approval-{lock_name}.lock"));
         std::fs::write(&lock_path, "legacy-stale-create-new-lock\n").expect("stale lock");
 
-        let executed = handle_tool_execute(
+        let __resp = handle_tool_execute(
             json!(3),
             Some(json!({
                 "task_id": task_id,
@@ -68378,9 +68381,10 @@ content-length: {}
                 "tool_id": "mcp.github.search_code",
                 "input": {"query": "bounded"}
             })),
-        )
-        .result
-        .expect("execution result");
+        );
+        let executed = __resp
+            .result
+            .unwrap_or_else(|| panic!("execution result: error={:?}", __resp.error));
         assert_eq!(executed["status"], json!("Completed"));
         assert!(lock_path.exists(), "lock files are not durable authority");
         let mcp_log = std::fs::read_to_string(temp.path().join("mcp-count.log")).expect("mcp log");
@@ -68487,7 +68491,7 @@ content-length: {}
             .expect("second recovery probe");
         assert_eq!(second_probe, first_probe);
 
-        let denied = handle_tool_execute(
+        let __resp = handle_tool_execute(
             json!(3),
             Some(json!({
                 "task_id": task_id,
@@ -68495,9 +68499,10 @@ content-length: {}
                 "tool_id": "mcp.github.search_code",
                 "input": {"query": "bounded"}
             })),
-        )
-        .result
-        .expect("outcome unknown denied");
+        );
+        let denied = __resp
+            .result
+            .unwrap_or_else(|| panic!("outcome unknown denied: error={:?}", __resp.error));
         assert_eq!(denied["status"], json!("Denied"));
         assert!(denied["output"]["reason"]
             .as_str()
@@ -69479,7 +69484,7 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[]},"error":{"code":-32
             "timeout" => {
                 r#"#!/bin/sh
 read request
-sleep 105
+sleep 180
 "#
                 .to_string()
             }
@@ -69568,7 +69573,7 @@ case "$request" in
     printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"catalog text is not authority","inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object"}}]}}'
     ;;
   *tools/call*)
-    sleep 105
+    sleep 180
     ;;
   *)
     printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"unknown"}}'

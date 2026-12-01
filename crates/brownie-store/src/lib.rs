@@ -3262,6 +3262,18 @@ fn atomic_replace_file(tmp_path: &std::path::Path, path: &std::path::Path) -> Re
     })
 }
 
+/// Add the `\\?\` long-path prefix to a Windows absolute path to bypass
+/// the MAX_PATH (260) limit. Relative paths and already-prefixed paths
+/// are returned unchanged.
+#[cfg(windows)]
+fn with_long_path_prefix(path: &std::path::Path) -> std::path::PathBuf {
+    let s = path.to_string_lossy();
+    if s.starts_with(r"\\?\") || !path.is_absolute() {
+        return path.to_path_buf();
+    }
+    std::path::PathBuf::from(format!(r"\\?\{}", s))
+}
+
 #[cfg(windows)]
 fn atomic_replace_file(tmp_path: &std::path::Path, path: &std::path::Path) -> Result<()> {
     use std::os::windows::ffi::OsStrExt;
@@ -3277,12 +3289,15 @@ fn atomic_replace_file(tmp_path: &std::path::Path, path: &std::path::Path) -> Re
         ) -> i32;
     }
 
-    let existing = tmp_path
+    // Use the \\?\ long-path prefix to bypass the Windows MAX_PATH (260)
+    // limit. CI runner temp dirs with long filenames (e.g. registry-selection
+    // with two 64-char SHA-256 slugs) can exceed 260 chars on the tmp path.
+    let existing = with_long_path_prefix(tmp_path)
         .as_os_str()
         .encode_wide()
         .chain(std::iter::once(0))
         .collect::<Vec<_>>();
-    let new = path
+    let new = with_long_path_prefix(path)
         .as_os_str()
         .encode_wide()
         .chain(std::iter::once(0))
