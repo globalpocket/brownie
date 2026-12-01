@@ -69479,7 +69479,7 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[]},"error":{"code":-32
             "timeout" => {
                 r#"#!/bin/sh
 read request
-sleep 75
+sleep 105
 "#
                 .to_string()
             }
@@ -69568,7 +69568,7 @@ case "$request" in
     printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"catalog text is not authority","inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object"}}]}}'
     ;;
   *tools/call*)
-    sleep 75
+    sleep 105
     ;;
   *)
     printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"unknown"}}'
