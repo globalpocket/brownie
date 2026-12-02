@@ -3302,24 +3302,28 @@ fn atomic_replace_file(tmp_path: &std::path::Path, path: &std::path::Path) -> Re
         .encode_wide()
         .chain(std::iter::once(0))
         .collect::<Vec<_>>();
-    // Retry up to 5 times with 200ms backoff. Windows CI runners can have
-    // transient path-resolution failures (os error 3) on MoveFileExW when
-    // the temp directory is under heavy concurrent test load.
+    // Retry up to 15 times with exponential backoff. Windows CI runners
+    // can have transient path-resolution failures (os error 3) on
+    // MoveFileExW when the temp directory is under heavy concurrent
+    // test load (552+ tests in parallel). The backoff gives the
+    // filesystem time to settle between attempts.
     let flags = MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH;
     let mut last_error = std::io::Error::other("MoveFileExW not attempted");
-    for attempt in 0..5 {
+    for attempt in 0..15 {
         let moved = unsafe { MoveFileExW(existing.as_ptr(), new.as_ptr(), flags) };
         if moved != 0 {
             return Ok(());
         }
         last_error = std::io::Error::last_os_error();
-        if attempt < 4 {
-            sleep(Duration::from_millis(200 * (attempt as u64 + 1)));
+        if attempt < 14 {
+            // Exponential backoff: 200ms, 400ms, 800ms, ... capped at 2s
+            let backoff = (200u64 << attempt.min(3)).min(2000);
+            sleep(Duration::from_millis(backoff));
         }
     }
     Err(last_error).with_context(|| {
         format!(
-            "failed to atomically replace {} from {} (after 5 attempts)",
+            "failed to atomically replace {} from {} (after 15 attempts)",
             path.display(),
             tmp_path.display()
         )
