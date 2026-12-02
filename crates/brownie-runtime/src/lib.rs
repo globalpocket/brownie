@@ -70033,7 +70033,7 @@ esac
         let body = self_fake_server_sh(scenario);
         #[cfg(windows)]
         let body = super::mcp_fake_server_ps1::fake_server_ps1(scenario);
-        std::fs::write(&path, body).expect("fake mcp server");
+        brownie_store::write_file_atomically(&path, body.as_bytes()).expect("fake mcp server");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;

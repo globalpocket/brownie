@@ -193,7 +193,29 @@ fn fixture_provider_accepts_delayed_request_headers() {
         .split('/')
         .next()
         .unwrap();
-    let mut connection = TcpStream::connect(address).expect("delayed fixture connection");
+    // Windows may reset a connection if the fixture accept loop has not yet
+    // reached accept() when the client connects (nonblocking poll timing).
+    // Retry the request until the fixture is ready to serve it.
+    let mut last_error = String::new();
+    for attempt in 0..10 {
+        match connect_and_read_fixture(address) {
+            Ok(response) => {
+                assert!(response.starts_with("HTTP/1.1 200 OK\r\n"), "{response}");
+                assert!(response.contains("concurrency-fixture"));
+                assert_eq!(provider.requests.load(Ordering::SeqCst), 0);
+                return;
+            }
+            Err(error) => {
+                last_error = error.to_string();
+                thread::sleep(Duration::from_millis(50 * (attempt + 1)));
+            }
+        }
+    }
+    panic!("fixture provider response (after retries): {last_error}");
+}
+
+fn connect_and_read_fixture(address: &str) -> Result<String, std::io::Error> {
+    let mut connection = TcpStream::connect(address)?;
     connection
         .set_read_timeout(Some(Duration::from_secs(5)))
         .unwrap();
@@ -201,14 +223,13 @@ fn fixture_provider_accepts_delayed_request_headers() {
         .set_write_timeout(Some(Duration::from_secs(5)))
         .unwrap();
     thread::sleep(Duration::from_millis(50));
-    write!(connection, "GET /v1/models HTTP/1.1\r\nHost: {address}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+    write!(
+        connection,
+        "GET /v1/models HTTP/1.1\r\nHost: {address}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    )?;
     let mut response = String::new();
-    connection
-        .read_to_string(&mut response)
-        .expect("bounded provider response");
-    assert!(response.starts_with("HTTP/1.1 200 OK\r\n"), "{response}");
-    assert!(response.contains("concurrency-fixture"));
-    assert_eq!(provider.requests.load(Ordering::SeqCst), 0);
+    connection.read_to_string(&mut response)?;
+    Ok(response)
 }
 
 #[test]
