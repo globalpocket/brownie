@@ -13,12 +13,12 @@ pub fn fake_server_ps1(scenario: &str) -> String {
     match scenario {
         "timeout" => {
             // Sleep past MCP_STDIO_TIMEOUT_MS (20s) so the client deadline fires.
-            "Read-Host -Prompt '' | Out-Null\nStart-Sleep -Seconds 180\n".to_string()
+            "[Console]::In.ReadLine() | Out-Null\nStart-Sleep -Seconds 200\n".to_string()
         }
         "timeout_pid" => {
             // Write this process's PID to the PID file next to the script, then sleep.
             format!(
-                "Read-Host -Prompt '' | Out-Null\n$dir = Split-Path -Parent $MyInvocation.MyCommand.Path\n$PID | Out-File -FilePath (Join-Path $dir '{name}') -Encoding ascii\nStart-Sleep -Seconds 160\n",
+                "[Console]::In.ReadLine() | Out-Null\n$dir = Split-Path -Parent $MyInvocation.MyCommand.Path\n$PID | Out-File -FilePath (Join-Path $dir '{name}') -Encoding ascii\nStart-Sleep -Seconds 160\n",
                 name = "mcp-timeout.pid"
             )
         }
@@ -27,15 +27,37 @@ pub fn fake_server_ps1(scenario: &str) -> String {
             // trailing newline, then sleep.
             let big = "x".repeat(163840);
             format!(
-                "Read-Host -Prompt '' | Out-Null\n\
+                "[Console]::In.ReadLine() | Out-Null\n\
                  $dir = Split-Path -Parent $MyInvocation.MyCommand.Path\n\
                  $PID | Out-File -FilePath (Join-Path $dir 'mcp-oversized.pid') -Encoding ascii\n\
                  $bytes = [System.Text.Encoding]::UTF8.GetBytes('{big}')\n\
                  [System.Console]::OpenStandardOutput().Write($bytes, 0, $bytes.Length)\n\
-                 Start-Sleep -Seconds 180\n"
+                 Start-Sleep -Seconds 200\n"
             )
         }
         "exit" => "exit 7\n".to_string(),
+        "call_timeout" => {
+            // Embed the handshake response directly (no param block) and read
+            // requests in a loop: answer initialize/tools/list immediately, and
+            // for tools/call sleep past MCP_STDIO_TIMEOUT_MS so the client
+            // deadline fires on the call rather than on PowerShell 5.1 cold
+            // start. Reading until the call request avoids the cold-start
+            // window entirely for the handshake.
+            let list_ps = escape_for_ps(standard_catalog_list());
+            format!(
+                "$listJson = '{list_ps}'\n\
+                 while ($true) {{\n\
+                 $request = [Console]::In.ReadLine()\n\
+                 if ($null -eq $request) {{ exit 0 }}\n\
+                 if ($request -match 'tools/call') {{\n\
+                 Start-Sleep -Seconds 200\n\
+                 exit 0\n\
+                 }}\n\
+                 $bytes = [System.Text.Encoding]::UTF8.GetBytes($listJson)\n\
+                 [System.Console]::OpenStandardOutput().Write($bytes, 0, $bytes.Length)\n\
+                 }}\n"
+            )
+        }
         _ => {
             // Detect tools/list vs tools/call and output the matching response
             // using explicit byte writes (UTF-8 + LF). Counting scenarios also

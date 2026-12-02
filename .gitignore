@@ -23,3 +23,4 @@ phase-loop.env
 # OS / editor
 .DS_Store
 .vscode/
+crates/brownie-runtime/.brownie/
