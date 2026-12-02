@@ -3189,12 +3189,12 @@ fn write_file_atomically(path: &std::path::Path, body: &[u8]) -> Result<()> {
             if has_failpoint {
                 1
             } else {
-                3
+                5
             }
         }
         #[cfg(not(test))]
         {
-            3
+            5
         }
     };
     #[cfg(not(windows))]

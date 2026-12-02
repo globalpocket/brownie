@@ -8,8 +8,8 @@ use std::io;
 use std::os::unix::io::AsRawFd;
 use std::{fs, io::Write, thread, time::Duration};
 
-const MCP_APPROVAL_CLAIM_LOCK_RETRIES: usize = 40;
-const MCP_APPROVAL_CLAIM_LOCK_SLEEP: Duration = Duration::from_millis(25);
+const MCP_APPROVAL_CLAIM_LOCK_RETRIES: usize = 120;
+const MCP_APPROVAL_CLAIM_LOCK_SLEEP: Duration = Duration::from_millis(50);
 
 // Keep workspace-read presentation next to the controlled execution boundary:
 // complete bounded reads stay patch-ready, while tool-truncated ranges stay
@@ -1229,6 +1229,19 @@ struct McpToolApprovalClaimLock {
     _file: fs::File,
     #[cfg(not(unix))]
     _lock_guard: Option<fs::File>,
+    #[cfg(not(unix))]
+    _guard_path: Option<std::path::PathBuf>,
+    #[cfg(unix)]
+    _guard_path: Option<std::path::PathBuf>,
+}
+
+#[cfg(not(unix))]
+impl Drop for McpToolApprovalClaimLock {
+    fn drop(&mut self) {
+        if let Some(ref guard_path) = self._guard_path {
+            let _ = fs::remove_file(guard_path);
+        }
+    }
 }
 
 #[cfg(unix)]
@@ -1310,7 +1323,10 @@ fn try_acquire_mcp_tool_approval_claim_lock(
                 .context("failed to write MCP approval claim lock")?;
                 file.sync_all()
                     .with_context(|| format!("failed to sync {}", lock_path.display()))?;
-                Ok(Some(McpToolApprovalClaimLock { _file: file }))
+                Ok(Some(McpToolApprovalClaimLock {
+                    _file: file,
+                    _guard_path: None,
+                }))
             }
             Err(error) => {
                 Err(error).with_context(|| format!("failed to acquire {}", lock_path.display()))
@@ -1364,6 +1380,7 @@ fn try_acquire_mcp_tool_approval_claim_lock(
         Ok(Some(McpToolApprovalClaimLock {
             _file: file,
             _lock_guard: Some(guard),
+            _guard_path: Some(guard_path),
         }))
     }
 }

@@ -739,6 +739,14 @@ fn stdio_request(
         Err(mpsc::RecvTimeoutError::Disconnected) => {
             let _ = terminate_process_tree(&mut child);
             let _ = reader.join();
+            // On Windows, child.kill() may not kill the child's child
+            // processes (e.g. /bin/sh spawning sleep). If the deadline
+            // has expired, classify as TimedOut; otherwise as ProtocolFailed.
+            if deadline.is_expired() {
+                bail!(
+                    "MCP stdio request timed out; process_tree_kill_attempted=true process_tree_kill_succeeded=false process_tree_kill_reason=reader_disconnected_after_deadline"
+                );
+            }
             bail!("MCP stdio response reader disconnected");
         }
     };
