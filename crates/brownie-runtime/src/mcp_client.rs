@@ -770,6 +770,15 @@ fn stdio_request(
                 }
             }
         }
+        // On Windows, child.kill() may not kill grandchild processes. If
+        // the deadline has expired, the empty response is a timeout
+        // artifact, not a protocol error.
+        if deadline.is_expired() {
+            bail!(
+                "MCP stdio request timed out; process_tree_kill_attempted=true process_tree_kill_succeeded=false process_tree_kill_reason=empty_response_after_deadline stderr={}",
+                stderr_text.trim()
+            );
+        }
         bail!(
             "MCP stdio server returned empty response; stderr={}",
             stderr_text.trim()
