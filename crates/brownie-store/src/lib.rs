@@ -3175,54 +3175,89 @@ fn write_file_atomically(path: &std::path::Path, body: &[u8]) -> Result<()> {
         .file_name()
         .and_then(|name| name.to_str())
         .ok_or_else(|| anyhow::anyhow!("target path has invalid file name: {}", path.display()))?;
-    let tmp_path = parent.join(format!("{file_name}.tmp-{}", Uuid::new_v4().simple()));
 
-    let write_result = (|| -> Result<()> {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&tmp_path)
-            .with_context(|| format!("failed to create temporary file {}", tmp_path.display()))?;
+    // Retry up to 3 times on Windows. Under heavy concurrent test load
+    // (552+ tests), transient file-creation and rename failures can
+    // occur. Each attempt uses a fresh UUID to avoid conflicts.
+    // Skip retry when a durable-write failpoint is set (tests expect
+    // a single deterministic failure, not a retried success).
+    #[cfg(windows)]
+    let retry_attempts: u32 = {
         #[cfg(test)]
-        if durable_write_failpoint_matches("disk_full_before_write") {
-            bail!("simulated durable write failure: disk_full_before_write");
+        {
+            let has_failpoint = DURABLE_WRITE_FAILPOINT.with(|fp| fp.borrow().is_some());
+            if has_failpoint {
+                1
+            } else {
+                3
+            }
         }
-        #[cfg(test)]
-        if durable_write_failpoint_matches("truncated_state_before_rename") {
-            let partial_len = body.len().min(1);
-            file.write_all(&body[..partial_len]).with_context(|| {
-                format!(
-                    "failed to write partial temporary file {}",
-                    tmp_path.display()
-                )
-            })?;
-            file.sync_all().with_context(|| {
-                format!(
-                    "failed to sync partial temporary file {}",
-                    tmp_path.display()
-                )
-            })?;
-            bail!("simulated durable write failure: truncated_state_before_rename");
+        #[cfg(not(test))]
+        {
+            3
         }
-        file.write_all(body)
-            .with_context(|| format!("failed to write temporary file {}", tmp_path.display()))?;
-        file.sync_all()
-            .with_context(|| format!("failed to sync temporary file {}", tmp_path.display()))?;
-        drop(file);
-        #[cfg(test)]
-        if durable_write_failpoint_matches("rename_denied_after_sync") {
-            bail!("simulated durable write failure: rename_denied_after_sync");
-        }
-        reject_durable_target_link_or_reparse_point(path)?;
-        atomic_replace_file(&tmp_path, path)?;
-        sync_dir(parent)?;
-        Ok(())
-    })();
+    };
+    #[cfg(not(windows))]
+    let retry_attempts: u32 = 1;
 
-    if write_result.is_err() {
-        let _ = fs::remove_file(&tmp_path);
+    let mut last_error: Option<anyhow::Error> = None;
+    for _attempt in 0..retry_attempts {
+        let tmp_path = parent.join(format!("{file_name}.tmp-{}", Uuid::new_v4().simple()));
+        let result: Result<()> = (|| {
+            let mut file = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&tmp_path)
+                .with_context(|| {
+                    format!("failed to create temporary file {}", tmp_path.display())
+                })?;
+            #[cfg(test)]
+            if durable_write_failpoint_matches("disk_full_before_write") {
+                bail!("simulated durable write failure: disk_full_before_write");
+            }
+            #[cfg(test)]
+            if durable_write_failpoint_matches("truncated_state_before_rename") {
+                let partial_len = body.len().min(1);
+                file.write_all(&body[..partial_len]).with_context(|| {
+                    format!(
+                        "failed to write partial temporary file {}",
+                        tmp_path.display()
+                    )
+                })?;
+                file.sync_all().with_context(|| {
+                    format!(
+                        "failed to sync partial temporary file {}",
+                        tmp_path.display()
+                    )
+                })?;
+                bail!("simulated durable write failure: truncated_state_before_rename");
+            }
+            file.write_all(body).with_context(|| {
+                format!("failed to write temporary file {}", tmp_path.display())
+            })?;
+            file.sync_all()
+                .with_context(|| format!("failed to sync temporary file {}", tmp_path.display()))?;
+            drop(file);
+            #[cfg(test)]
+            if durable_write_failpoint_matches("rename_denied_after_sync") {
+                bail!("simulated durable write failure: rename_denied_after_sync");
+            }
+            reject_durable_target_link_or_reparse_point(path)?;
+            atomic_replace_file(&tmp_path, path)?;
+            sync_dir(parent)?;
+            Ok(())
+        })();
+        match result {
+            Ok(()) => return Ok(()),
+            Err(err) => {
+                last_error = Some(err);
+                let _ = fs::remove_file(&tmp_path);
+            }
+        }
     }
-    write_result
+    Err(last_error.unwrap_or_else(|| {
+        anyhow::anyhow!("write_file_atomically failed after {retry_attempts} attempts")
+    }))
 }
 
 fn reject_durable_target_link_or_reparse_point(path: &std::path::Path) -> Result<()> {
