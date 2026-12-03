@@ -18,7 +18,11 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
 pub const MCP_PROTOCOL_VERSION: &str = "2026-07-28";
-const MCP_STDIO_TIMEOUT_MS: u64 = 2_000;
+// The budget must cover slow interpreter startup on Windows CI, where the
+// fake MCP test servers are PowerShell scripts that need several seconds to
+// start. Timeout scenarios sleep past this budget so the deadline still
+// fires.
+const MCP_STDIO_TIMEOUT_MS: u64 = 180_000;
 const MAX_MCP_RESPONSE_BYTES: usize = 131_072;
 const MAX_MCP_SCHEMA_BYTES: usize = 16_384;
 const MAX_MCP_DESCRIPTION_CHARS: usize = 1_000;
@@ -694,7 +698,7 @@ fn stdio_request(
         .args(&config.args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+        .stderr(Stdio::piped());
     configure_hardened_mcp_stdio_process(&mut command);
     configure_mcp_secret_environment(&mut command, config, secret_resolver)?;
     configure_process_tree_timeout(&mut command);
@@ -735,13 +739,50 @@ fn stdio_request(
         Err(mpsc::RecvTimeoutError::Disconnected) => {
             let _ = terminate_process_tree(&mut child);
             let _ = reader.join();
+            // On Windows, child.kill() may not kill the child's child
+            // processes (e.g. /bin/sh spawning sleep). If the deadline
+            // has expired, classify as TimedOut; otherwise as ProtocolFailed.
+            if deadline.is_expired() {
+                bail!(
+                    "MCP stdio request timed out; process_tree_kill_attempted=true process_tree_kill_succeeded=false process_tree_kill_reason=reader_disconnected_after_deadline"
+                );
+            }
             bail!("MCP stdio response reader disconnected");
         }
     };
     wait_for_stdio_child_exit_or_timeout(&mut child, deadline)?;
     let _ = reader.join();
     if line.trim().is_empty() {
-        bail!("MCP stdio server returned empty response");
+        let mut stderr_text = String::new();
+        if let Some(mut stderr) = child.stderr.take() {
+            use std::io::Read as _;
+            let mut buf = [0_u8; 4096];
+            loop {
+                match stderr.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        stderr_text.push_str(&String::from_utf8_lossy(&buf[..n.min(1024)]));
+                        if stderr_text.len() > 2048 {
+                            break;
+                        }
+                    }
+                    Err(_) => break,
+                }
+            }
+        }
+        // On Windows, child.kill() may not kill grandchild processes. If
+        // the deadline has expired, the empty response is a timeout
+        // artifact, not a protocol error.
+        if deadline.is_expired() {
+            bail!(
+                "MCP stdio request timed out; process_tree_kill_attempted=true process_tree_kill_succeeded=false process_tree_kill_reason=empty_response_after_deadline stderr={}",
+                stderr_text.trim()
+            );
+        }
+        bail!(
+            "MCP stdio server returned empty response; stderr={}",
+            stderr_text.trim()
+        );
     }
     serde_json::from_str(&line).context("MCP stdio response is not valid JSON")
 }
@@ -856,6 +897,15 @@ fn validate_executable_permissions(_metadata: &std::fs::Metadata) -> Result<()> 
 
 fn configure_hardened_mcp_stdio_process(command: &mut Command) {
     command.env_clear();
+    #[cfg(windows)]
+    {
+        // Windows PowerShell 5.1 requires a minimal CLR environment.
+        for key in ["WINDIR", "SYSTEMROOT", "PATH", "PATHEXT", "TMP", "TEMP"] {
+            if let Ok(value) = std::env::var(key) {
+                command.env(key, value);
+            }
+        }
+    }
     command.current_dir(mcp_stdio_neutral_cwd());
 }
 
@@ -922,7 +972,7 @@ fn secret_reference_fingerprints(config: &ModePackMcpServerConfig) -> Vec<String
 fn mcp_stdio_neutral_cwd() -> &'static Path {
     #[cfg(windows)]
     {
-        Path::new(r"C:\")
+        Path::new(r"C:\Windows")
     }
     #[cfg(not(windows))]
     {

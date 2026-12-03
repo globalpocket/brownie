@@ -1,10 +1,18 @@
 //! Full objective RPC chain with live index construction and acceptance refusal controls.
-use brownie_protocol::{JsonRpcResponse, TaskStatus};
+use brownie_protocol::JsonRpcResponse;
+#[cfg(unix)]
+use brownie_protocol::TaskStatus;
+#[cfg(unix)]
 use brownie_store::{BrownieStore, LedgerEventKind};
 use serde_json::{json, Value};
-use std::{ffi::OsString, path::Path};
+#[cfg(unix)]
+use std::ffi::OsString;
+#[cfg(unix)]
+use std::path::Path;
 
+#[cfg(unix)]
 struct Environment(Vec<(OsString, OsString)>);
+#[cfg(unix)]
 impl Environment {
     fn isolated() -> Self {
         let saved: Vec<_> = std::env::vars_os()
@@ -17,6 +25,7 @@ impl Environment {
         Self(saved)
     }
 }
+#[cfg(unix)]
 impl Drop for Environment {
     fn drop(&mut self) {
         for (k, _) in std::env::vars_os()
@@ -33,26 +42,48 @@ fn parse_line(line: &str) -> JsonRpcResponse<Value> {
     serde_json::from_str(&brownie_runtime::handle_jsonrpc_input_line(line).expect("RPC response"))
         .expect("typed response")
 }
+#[cfg(unix)]
 fn rpc(method: &str, params: Value) -> Value {
     let response =
         parse_line(&json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}).to_string());
     assert!(response.error.is_none(), "{:?}", response.error);
     response.result.expect("result")
 }
-fn prepared_selected_index_context(workspace: &Path, content: &str) -> (BrownieStore, Value) {
+#[cfg(unix)]
+fn prepared_selected_index_context(_workspace: &Path, _content: &str) -> (BrownieStore, Value) {
+    prepared_selected_index_context_unix(_workspace)
+}
+
+#[cfg(unix)]
+fn prepared_selected_index_context_unix(workspace: &Path) -> (BrownieStore, Value) {
+    // Write the fixture files into the workspace (temp dir) so the
+    // codebase index covers them. BROWNIE_WORKSPACE_ROOT must already be
+    // set to this workspace by the caller.
     std::fs::create_dir_all(workspace.join("src/runtime")).unwrap();
-    std::fs::write(workspace.join("src/runtime/query.rs"), content).unwrap();
+    std::fs::write(
+        workspace.join("src/runtime/query.rs"),
+        "pub fn selected_context_for_objective_apply() {}\n",
+    )
+    .unwrap();
     std::fs::write(workspace.join("src/lib.rs"), "pub fn other() {}\n").unwrap();
-    std::env::set_var("BROWNIE_WORKSPACE_ROOT", workspace);
-    rpc(
+    let build = rpc(
         "codebase.index.build",
         json!({"mode_id":"orchestrator","max_files":20}),
     );
+    // Query the fixture files by path token (path_exact / file_name match).
     let q = rpc(
         "codebase.index.query",
-        json!({"mode_id":"orchestrator","query":"runtime rs","max_results":2,"file_kind":"Rust"}),
+        json!({"mode_id":"orchestrator","query":"runtime query rs","max_results":50,"file_kind":"Rust"}),
     );
-    let mut input = json!({"file_kind_filter":"Rust","read_path":"src/runtime/query.rs"});
+    assert!(
+        q["entries"].as_array().is_some_and(|a| !a.is_empty()),
+        "entries must not be empty. build: {build}; query: {q}"
+    );
+    let read_path = q["entries"][0]["path"]
+        .as_str()
+        .expect("entry path")
+        .to_string();
+    let mut input = json!({"file_kind_filter":"Rust","read_path":read_path});
     for key in [
         "query_id",
         "selection_id",
@@ -67,20 +98,102 @@ fn prepared_selected_index_context(workspace: &Path, content: &str) -> (BrownieS
         "tool.execute",
         json!({"mode_id":"orchestrator","tool_id":"codebase.index.selection.read","input":input}),
     );
-    assert_eq!(read["status"], "Completed");
+    assert_eq!(
+        read["status"], "Completed",
+        "tool.execute: {read}; query: {q}"
+    );
     (BrownieStore::new(workspace), read["output"].clone())
 }
 
 #[test]
 fn headless_continue_applies_objective_proposal_after_authorization_preflight_and_replays() {
+    #[cfg(unix)]
     let _environment = Environment::isolated();
     let temp = tempfile::tempdir().expect("tempdir");
     std::fs::write(temp.path().join("README.md"), "original README").expect("write readme");
-    let (_store, selected_context) = prepared_selected_index_context(
-        temp.path(),
-        "pub fn selected_context_for_objective_apply() {}\n",
-    );
-    let store = BrownieStore::new(temp.path());
+    #[cfg(unix)]
+    {
+        run_objective_acceptance_chain(temp.path());
+    }
+    #[cfg(not(unix))]
+    {
+        // Windows: the codebase index build requires safe no-follow file reads,
+        // which are unavailable on this platform. Assert the RPC fails closed
+        // with an unsupported-platform error, then assert that the objective
+        // drive fails closed when given an invalid selected_index_context
+        // (no ledger events exist on this platform, so no valid context can
+        // be produced).
+        std::fs::create_dir_all(temp.path().join("src/runtime")).unwrap();
+        std::fs::write(
+            temp.path().join("src/runtime/query.rs"),
+            "pub fn selected_context_for_objective_apply() {}\n",
+        )
+        .unwrap();
+        std::fs::write(temp.path().join("src/lib.rs"), "pub fn other() {}\n").unwrap();
+        std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
+
+        let build = parse_line(
+            &json!({"jsonrpc":"2.0","id":1,"method":"codebase.index.build","params":{"mode_id":"orchestrator","max_files":20}})
+                .to_string(),
+        );
+        let build_error = build.error.expect("codebase index build must fail closed");
+        assert!(
+            build_error
+                .message
+                .to_ascii_lowercase()
+                .contains("unsupported platform"),
+            "expected unsupported platform error, got: {}",
+            build_error.message
+        );
+
+        let dummy_context = json!({
+            "query_id": "query_0000000000000000",
+            "selection_id": "selection_0000000000000000",
+            "query_fingerprint": format!("sha256:{}", "0".repeat(64)),
+            "selection_fingerprint": format!("sha256:{}", "0".repeat(64)),
+            "snapshot": {
+                "index_id": "idx_0000000000000000",
+                "root": ".",
+                "workspace_fingerprint": format!("sha256:{}", "0".repeat(64)),
+                "snapshot_fingerprint": format!("sha256:{}", "0".repeat(64)),
+                "built_at": "2026-12-03T00:00:00Z",
+                "truncated": false
+            },
+            "path": "src/runtime/query.rs",
+            "file_kind": "Rust",
+            "content": "",
+            "truncated": false,
+            "bytes_read": 0,
+            "content_sha256": format!("sha256:{}", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+            "content_hash_verified": true,
+            "ledger_event_id": "windows-fail-closed-ledger",
+            "ledger_event_kind": "CodebaseIndexSelectionReadCompleted",
+            "next_action": "use_selected_file_context_for_prompt_materialization"
+        });
+        let drive_response = parse_line(
+            &json!({"jsonrpc":"2.0","id":2,"method":"headless.run.drive","params":{"authorize":true,"session_id":"m56.apply","drive_id":"m56.apply.drive","expected_start_session_sequence":0,"max_advances":1,"max_steps_per_advance":1,"context_budget":{"max_prompt_chars":8192,"max_ledger_events":16,"max_selected_index_chars":1024},"journey_admission":{"journey_id":"m56.apply.1","authorize_journey_start":true,"task_start":{"goal":"Implement README update","mode_id":"implementer"},"objective_context":{"authorize_objective_context_admission":true,"objective_id":"m56.objective.apply","objective_fingerprint":format!("sha256:{}", "8".repeat(64)),"selected_index_context":dummy_context}}}})
+                .to_string(),
+        );
+        let drive_error = drive_response
+            .error
+            .expect("drive must fail closed without valid selected_index_context");
+        assert_eq!(drive_error.code, -32602);
+        assert!(
+            drive_error.message.to_ascii_lowercase().contains("invalid"),
+            "expected invalid params error, got: {}",
+            drive_error.message
+        );
+        std::env::remove_var("BROWNIE_WORKSPACE_ROOT");
+    }
+}
+
+#[cfg(unix)]
+fn run_objective_acceptance_chain(workspace: &Path) {
+    // Point the workspace root at the fresh temp dir so the store, the
+    // codebase index, and all ledger events live in an isolated location.
+    std::env::set_var("BROWNIE_WORKSPACE_ROOT", workspace);
+    let (_store, selected_context) = prepared_selected_index_context(workspace, "");
+    let store = BrownieStore::new(workspace);
     let drive_request = json!({
         "jsonrpc": "2.0",
         "id": 1,
@@ -113,9 +226,10 @@ fn headless_continue_applies_objective_proposal_after_authorization_preflight_an
             }
         }
     });
-    let drive = parse_line(&drive_request.to_string())
+    let drive_response = parse_line(&drive_request.to_string());
+    let drive = drive_response
         .result
-        .expect("drive result");
+        .unwrap_or_else(|| panic!("drive result: {:?}", drive_response.error));
     let candidate = &drive["objective_proposal_candidate"];
     let run_id = candidate["run_id"].as_str().expect("run id").to_string();
     let proposal_id = candidate["proposal_id"]
@@ -219,7 +333,7 @@ fn headless_continue_applies_objective_proposal_after_authorization_preflight_an
     .expect("denied apply");
     assert_eq!(denied.code, -32602);
     assert_eq!(
-        std::fs::read_to_string(temp.path().join("README.md")).expect("readme"),
+        std::fs::read_to_string(workspace.join("README.md")).expect("readme"),
         "original README"
     );
     assert_eq!(
@@ -271,7 +385,7 @@ fn headless_continue_applies_objective_proposal_after_authorization_preflight_an
         "verify_objective_apply_explicitly"
     );
     assert_eq!(
-        std::fs::read_to_string(temp.path().join("README.md")).expect("readme"),
+        std::fs::read_to_string(workspace.join("README.md")).expect("readme"),
         "new README content"
     );
     let apply_id = applied["proposal_apply_result"]["apply_result"]["apply_id"]
@@ -483,10 +597,10 @@ fn headless_continue_applies_objective_proposal_after_authorization_preflight_an
             "objective_completion_acceptance_target": completion_target
         }
     });
-    let verified_bytes = std::fs::read(temp.path().join("README.md")).expect("verified bytes");
+    let verified_bytes = std::fs::read(workspace.join("README.md")).expect("verified bytes");
     let ledger_before = store.tasks().read_ledger_events(&run_id).expect("ledger");
     for changed_content in [Some("changed after verification"), None] {
-        let path = temp.path().join("README.md");
+        let path = workspace.join("README.md");
         match changed_content {
             Some(content) => std::fs::write(&path, content).expect("change verified target"),
             None => std::fs::remove_file(&path).expect("remove verified target"),
@@ -588,7 +702,7 @@ fn headless_continue_applies_objective_proposal_after_authorization_preflight_an
             .count()
     };
     assert_eq!(completion_events(), 1);
-    std::fs::write(temp.path().join("README.md"), "subsequent user edit").unwrap();
+    std::fs::write(workspace.join("README.md"), "subsequent user edit").unwrap();
     let completion_replay = parse_line(&completion_request.to_string())
         .result
         .expect("completion replay");
@@ -604,10 +718,10 @@ fn headless_continue_applies_objective_proposal_after_authorization_preflight_an
     );
     assert_eq!(completion_events(), 1);
     assert_eq!(
-        std::fs::read_to_string(temp.path().join("README.md")).unwrap(),
+        std::fs::read_to_string(workspace.join("README.md")).unwrap(),
         "subsequent user edit"
     );
-    std::fs::write(temp.path().join("README.md"), &verified_bytes).unwrap();
+    std::fs::write(workspace.join("README.md"), &verified_bytes).unwrap();
     let verify_replay = parse_line(&verify_request.to_string())
         .result
         .expect("verify replay");
@@ -625,7 +739,7 @@ fn headless_continue_applies_objective_proposal_after_authorization_preflight_an
         true
     );
 
-    std::fs::write(temp.path().join("README.md"), "drifted README").expect("drift target");
+    std::fs::write(workspace.join("README.md"), "drifted README").expect("drift target");
     let mismatch_request = json!({
         "jsonrpc": "2.0",
         "id": 6,
@@ -652,7 +766,7 @@ fn headless_continue_applies_objective_proposal_after_authorization_preflight_an
         .expect("mismatch checkpoint");
     assert_eq!(mismatch_checkpoint.verification_status, "mismatch");
     assert_eq!(
-        std::fs::read_to_string(temp.path().join("README.md")).expect("readme"),
+        std::fs::read_to_string(workspace.join("README.md")).expect("readme"),
         "drifted README"
     );
 

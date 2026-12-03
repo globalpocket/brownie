@@ -855,12 +855,11 @@ impl BrownieStore {
     ) -> Result<Option<HeadlessModePackRegistryUpdateSelectionCheckpoint>> {
         self.ensure_durable_schema()?;
         let path = self.headless_modepack_registry_update_selection_path(continuation_id);
-        match fs::read_to_string(&path) {
-            Ok(body) => serde_json::from_str(&body)
+        match read_file_with_retry(&path)? {
+            Some(body) => serde_json::from_str(&body)
                 .with_context(|| format!("failed to parse {}", path.display()))
                 .map(Some),
-            Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(error).with_context(|| format!("failed to read {}", path.display())),
+            None => Ok(None),
         }
     }
 
@@ -1741,35 +1740,37 @@ impl BrownieStore {
     }
 
     fn headless_modepack_selected_candidate_fetch_path(&self, continuation_id: &str) -> PathBuf {
+        let safe_id = safe_continuation_id(continuation_id);
         self.workspace_state_dir()
             .join(HEADLESS_CONTINUATIONS_DIR)
-            .join(format!("modepack-selected-fetch-{continuation_id}.json"))
+            .join(format!("modepack-selected-fetch-{safe_id}.json"))
     }
 
     fn headless_modepack_registry_update_selection_path(&self, continuation_id: &str) -> PathBuf {
+        let safe_id = safe_continuation_id(continuation_id);
         self.workspace_state_dir()
             .join(HEADLESS_CONTINUATIONS_DIR)
-            .join(format!(
-                "modepack-registry-update-selection-{continuation_id}.json"
-            ))
+            .join(format!("modepack-registry-update-selection-{safe_id}.json"))
     }
 
     fn headless_modepack_selected_candidate_provenance_verification_path(
         &self,
         continuation_id: &str,
     ) -> PathBuf {
+        let safe_id = safe_continuation_id(continuation_id);
         self.workspace_state_dir()
             .join(HEADLESS_CONTINUATIONS_DIR)
             .join(format!(
-                "modepack-selected-provenance-verification-{continuation_id}.json"
+                "modepack-selected-provenance-verification-{safe_id}.json"
             ))
     }
 
     fn headless_modepack_selected_candidate_approval_path(&self, continuation_id: &str) -> PathBuf {
+        let safe_id = safe_continuation_id(continuation_id);
         self.workspace_state_dir()
             .join(HEADLESS_CONTINUATIONS_DIR)
             .join(format!(
-                "modepack-selected-candidate-approval-{continuation_id}.json"
+                "modepack-selected-candidate-approval-{safe_id}.json"
             ))
     }
 
@@ -1777,52 +1778,52 @@ impl BrownieStore {
         &self,
         continuation_id: &str,
     ) -> PathBuf {
+        let safe_id = safe_continuation_id(continuation_id);
         self.workspace_state_dir()
             .join(HEADLESS_CONTINUATIONS_DIR)
             .join(format!(
-                "objective-proposal-authorization-preflight-{continuation_id}.json"
+                "objective-proposal-authorization-preflight-{safe_id}.json"
             ))
     }
 
     fn headless_objective_proposal_apply_path(&self, continuation_id: &str) -> PathBuf {
+        let safe_id = safe_continuation_id(continuation_id);
         self.workspace_state_dir()
             .join(HEADLESS_CONTINUATIONS_DIR)
-            .join(format!("objective-proposal-apply-{continuation_id}.json"))
+            .join(format!("objective-proposal-apply-{safe_id}.json"))
     }
 
     fn headless_objective_apply_verification_path(&self, continuation_id: &str) -> PathBuf {
+        let safe_id = safe_continuation_id(continuation_id);
         self.workspace_state_dir()
             .join(HEADLESS_CONTINUATIONS_DIR)
-            .join(format!(
-                "objective-apply-verification-{continuation_id}.json"
-            ))
+            .join(format!("objective-apply-verification-{safe_id}.json"))
     }
 
     fn headless_objective_completion_acceptance_path(&self, continuation_id: &str) -> PathBuf {
+        let safe_id = safe_continuation_id(continuation_id);
         self.workspace_state_dir()
             .join(HEADLESS_CONTINUATIONS_DIR)
-            .join(format!(
-                "objective-completion-acceptance-{continuation_id}.json"
-            ))
+            .join(format!("objective-completion-acceptance-{safe_id}.json"))
     }
 
     fn headless_modepack_selected_candidate_replacement_path(
         &self,
         continuation_id: &str,
     ) -> PathBuf {
+        let safe_id = safe_continuation_id(continuation_id);
         self.workspace_state_dir()
             .join(HEADLESS_CONTINUATIONS_DIR)
             .join(format!(
-                "modepack-selected-candidate-replacement-{continuation_id}.json"
+                "modepack-selected-candidate-replacement-{safe_id}.json"
             ))
     }
 
     fn headless_modepack_selected_active_rollback_path(&self, continuation_id: &str) -> PathBuf {
+        let safe_id = safe_continuation_id(continuation_id);
         self.workspace_state_dir()
             .join(HEADLESS_CONTINUATIONS_DIR)
-            .join(format!(
-                "modepack-selected-active-rollback-{continuation_id}.json"
-            ))
+            .join(format!("modepack-selected-active-rollback-{safe_id}.json"))
     }
 
     fn modepack_candidate_approval_path(&self, content_sha256: &str) -> PathBuf {
@@ -3166,7 +3167,7 @@ fn process_is_alive(_pid: u32) -> bool {
     true
 }
 
-fn write_file_atomically(path: &std::path::Path, body: &[u8]) -> Result<()> {
+pub fn write_file_atomically(path: &std::path::Path, body: &[u8]) -> Result<()> {
     let parent = path
         .parent()
         .ok_or_else(|| anyhow::anyhow!("target path has no parent: {}", path.display()))?;
@@ -3175,54 +3176,139 @@ fn write_file_atomically(path: &std::path::Path, body: &[u8]) -> Result<()> {
         .file_name()
         .and_then(|name| name.to_str())
         .ok_or_else(|| anyhow::anyhow!("target path has invalid file name: {}", path.display()))?;
-    let tmp_path = parent.join(format!("{file_name}.tmp-{}", Uuid::new_v4().simple()));
 
-    let write_result = (|| -> Result<()> {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&tmp_path)
-            .with_context(|| format!("failed to create temporary file {}", tmp_path.display()))?;
+    // Retry up to 20 times on Windows with backoff. Under heavy
+    // concurrent test load (552+ tests), transient file-creation and
+    // rename failures can occur. Each attempt uses a fresh UUID to
+    // avoid conflicts. Skip retry when a durable-write failpoint is
+    // set (tests expect a single deterministic failure, not a retried
+    // success).
+    #[cfg(windows)]
+    let retry_attempts: u32 = {
         #[cfg(test)]
-        if durable_write_failpoint_matches("disk_full_before_write") {
-            bail!("simulated durable write failure: disk_full_before_write");
+        {
+            let has_failpoint = DURABLE_WRITE_FAILPOINT.with(|fp| fp.borrow().is_some());
+            if has_failpoint {
+                1
+            } else {
+                20
+            }
         }
-        #[cfg(test)]
-        if durable_write_failpoint_matches("truncated_state_before_rename") {
-            let partial_len = body.len().min(1);
-            file.write_all(&body[..partial_len]).with_context(|| {
-                format!(
-                    "failed to write partial temporary file {}",
-                    tmp_path.display()
-                )
-            })?;
-            file.sync_all().with_context(|| {
-                format!(
-                    "failed to sync partial temporary file {}",
-                    tmp_path.display()
-                )
-            })?;
-            bail!("simulated durable write failure: truncated_state_before_rename");
+        #[cfg(not(test))]
+        {
+            20
         }
-        file.write_all(body)
-            .with_context(|| format!("failed to write temporary file {}", tmp_path.display()))?;
-        file.sync_all()
-            .with_context(|| format!("failed to sync temporary file {}", tmp_path.display()))?;
-        drop(file);
-        #[cfg(test)]
-        if durable_write_failpoint_matches("rename_denied_after_sync") {
-            bail!("simulated durable write failure: rename_denied_after_sync");
-        }
-        reject_durable_target_link_or_reparse_point(path)?;
-        atomic_replace_file(&tmp_path, path)?;
-        sync_dir(parent)?;
-        Ok(())
-    })();
+    };
+    #[cfg(not(windows))]
+    let retry_attempts: u32 = 1;
 
-    if write_result.is_err() {
-        let _ = fs::remove_file(&tmp_path);
+    let mut last_error: Option<anyhow::Error> = None;
+    for (attempt, _) in (0..retry_attempts as usize).enumerate() {
+        let tmp_path = parent.join(format!("{file_name}.tmp-{}", Uuid::new_v4().simple()));
+        let result: Result<()> = (|| {
+            let mut file = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&tmp_path)
+                .with_context(|| {
+                    format!("failed to create temporary file {}", tmp_path.display())
+                })?;
+            #[cfg(test)]
+            if durable_write_failpoint_matches("disk_full_before_write") {
+                bail!("simulated durable write failure: disk_full_before_write");
+            }
+            #[cfg(test)]
+            if durable_write_failpoint_matches("truncated_state_before_rename") {
+                let partial_len = body.len().min(1);
+                file.write_all(&body[..partial_len]).with_context(|| {
+                    format!(
+                        "failed to write partial temporary file {}",
+                        tmp_path.display()
+                    )
+                })?;
+                file.sync_all().with_context(|| {
+                    format!(
+                        "failed to sync partial temporary file {}",
+                        tmp_path.display()
+                    )
+                })?;
+                bail!("simulated durable write failure: truncated_state_before_rename");
+            }
+            file.write_all(body).with_context(|| {
+                format!("failed to write temporary file {}", tmp_path.display())
+            })?;
+            file.sync_all()
+                .with_context(|| format!("failed to sync temporary file {}", tmp_path.display()))?;
+            drop(file);
+            #[cfg(test)]
+            if durable_write_failpoint_matches("rename_denied_after_sync") {
+                bail!("simulated durable write failure: rename_denied_after_sync");
+            }
+            reject_durable_target_link_or_reparse_point(path)?;
+            atomic_replace_file(&tmp_path, path)?;
+            sync_dir(parent)?;
+            Ok(())
+        })();
+        match result {
+            Ok(()) => return Ok(()),
+            Err(err) => {
+                last_error = Some(err);
+                let _ = fs::remove_file(&tmp_path);
+                // Backoff before retry: 50ms * (attempt + 1), capped at 500ms.
+                // Gives the filesystem time to settle between attempts.
+                if attempt + 1 < retry_attempts as usize {
+                    let backoff_ms = (50u64 * (attempt as u64 + 1)).min(500);
+                    std::thread::sleep(std::time::Duration::from_millis(backoff_ms));
+                }
+            }
+        }
     }
-    write_result
+    Err(last_error.unwrap_or_else(|| {
+        anyhow::anyhow!("write_file_atomically failed after {retry_attempts} attempts")
+    }))
+}
+
+/// Windows forbids ':' in file names (it is the ADS / drive-letter
+/// separator). Substitute a safe character so every platform produces a
+/// readable file name.
+fn safe_continuation_id(id: &str) -> String {
+    id.replace(':', "_")
+}
+
+/// Read a file with bounded retries on Windows. Under heavy concurrent test
+/// load (552+ tests, 18+ minutes), transient I/O errors can occur when one
+/// thread reads a checkpoint file that another thread is mid-rename on. A
+/// `NotFound` is a legitimate "no checkpoint yet" signal and is returned as
+/// `Ok(None)` immediately (no retry). Any other error is retried up to 10
+/// times with linear backoff, mirroring `write_file_atomically`.
+pub fn read_file_with_retry(path: &std::path::Path) -> Result<Option<String>> {
+    #[cfg(windows)]
+    let retry_attempts: u32 = 10;
+    #[cfg(not(windows))]
+    let retry_attempts: u32 = 1;
+
+    let mut last_error: Option<anyhow::Error> = None;
+    for (attempt, _) in (0..retry_attempts as usize).enumerate() {
+        match fs::read_to_string(path) {
+            Ok(body) => return Ok(Some(body)),
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(error) => {
+                let anyhow_error = anyhow::Error::from(error)
+                    .context(format!("failed to read {}", path.display()));
+                last_error = Some(anyhow_error);
+                if attempt + 1 < retry_attempts as usize {
+                    let backoff_ms = (50u64 * (attempt as u64 + 1)).min(500);
+                    std::thread::sleep(std::time::Duration::from_millis(backoff_ms));
+                }
+            }
+        }
+    }
+    Err(last_error.unwrap_or_else(|| {
+        anyhow::anyhow!(
+            "read_file_with_retry failed after {retry_attempts} attempts for {}",
+            path.display()
+        )
+    }))
 }
 
 fn reject_durable_target_link_or_reparse_point(path: &std::path::Path) -> Result<()> {
@@ -3262,9 +3348,23 @@ fn atomic_replace_file(tmp_path: &std::path::Path, path: &std::path::Path) -> Re
     })
 }
 
+/// Add the `\\?\` long-path prefix to a Windows absolute path to bypass
+/// the MAX_PATH (260) limit. Relative paths and already-prefixed paths
+/// are returned unchanged.
+#[cfg(windows)]
+fn with_long_path_prefix(path: &std::path::Path) -> std::path::PathBuf {
+    let s = path.to_string_lossy();
+    if s.starts_with(r"\\?\") || !path.is_absolute() {
+        return path.to_path_buf();
+    }
+    std::path::PathBuf::from(format!(r"\\?\{}", s))
+}
+
 #[cfg(windows)]
 fn atomic_replace_file(tmp_path: &std::path::Path, path: &std::path::Path) -> Result<()> {
     use std::os::windows::ffi::OsStrExt;
+    use std::thread::sleep;
+    use std::time::Duration;
     const MOVEFILE_REPLACE_EXISTING: u32 = 0x0000_0001;
     const MOVEFILE_WRITE_THROUGH: u32 = 0x0000_0008;
     unsafe extern "system" {
@@ -3275,33 +3375,45 @@ fn atomic_replace_file(tmp_path: &std::path::Path, path: &std::path::Path) -> Re
         ) -> i32;
     }
 
-    let existing = tmp_path
+    // Use the \\?\ long-path prefix to bypass the Windows MAX_PATH (260)
+    // limit. CI runner temp dirs with long filenames (e.g. registry-selection
+    // with two 64-char SHA-256 slugs) can exceed 260 chars on the tmp path.
+    let existing = with_long_path_prefix(tmp_path)
         .as_os_str()
         .encode_wide()
         .chain(std::iter::once(0))
         .collect::<Vec<_>>();
-    let new = path
+    let new = with_long_path_prefix(path)
         .as_os_str()
         .encode_wide()
         .chain(std::iter::once(0))
         .collect::<Vec<_>>();
-    let moved = unsafe {
-        MoveFileExW(
-            existing.as_ptr(),
-            new.as_ptr(),
-            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
-        )
-    };
-    if moved == 0 {
-        return Err(std::io::Error::last_os_error()).with_context(|| {
-            format!(
-                "failed to atomically replace {} from {}",
-                path.display(),
-                tmp_path.display()
-            )
-        });
+    // Retry up to 15 times with exponential backoff. Windows CI runners
+    // can have transient path-resolution failures (os error 3) on
+    // MoveFileExW when the temp directory is under heavy concurrent
+    // test load (552+ tests in parallel). The backoff gives the
+    // filesystem time to settle between attempts.
+    let flags = MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH;
+    let mut last_error = std::io::Error::other("MoveFileExW not attempted");
+    for attempt in 0..15 {
+        let moved = unsafe { MoveFileExW(existing.as_ptr(), new.as_ptr(), flags) };
+        if moved != 0 {
+            return Ok(());
+        }
+        last_error = std::io::Error::last_os_error();
+        if attempt < 14 {
+            // Exponential backoff: 200ms, 400ms, 800ms, ... capped at 2s
+            let backoff = (200u64 << attempt.min(3)).min(2000);
+            sleep(Duration::from_millis(backoff));
+        }
     }
-    Ok(())
+    Err(last_error).with_context(|| {
+        format!(
+            "failed to atomically replace {} from {} (after 15 attempts)",
+            path.display(),
+            tmp_path.display()
+        )
+    })
 }
 
 #[cfg(all(not(unix), not(windows)))]
@@ -5095,12 +5207,11 @@ impl TaskStore {
     ) -> Result<Option<HeadlessRunSessionCheckpoint>> {
         self.ensure_schema_for_read()?;
         let path = self.headless_run_session_current_path(session_id);
-        match fs::read_to_string(&path) {
-            Ok(body) => serde_json::from_str(&body)
+        match read_file_with_retry(&path)? {
+            Some(body) => serde_json::from_str(&body)
                 .with_context(|| format!("failed to parse {}", path.display()))
                 .map(Some),
-            Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(error).with_context(|| format!("failed to read {}", path.display())),
+            None => Ok(None),
         }
     }
 
@@ -5139,12 +5250,11 @@ impl TaskStore {
     ) -> Result<Option<HeadlessRunSessionDriveCheckpoint>> {
         self.ensure_durable_schema()?;
         let path = self.headless_run_session_drive_path(session_id, drive_id);
-        match fs::read_to_string(&path) {
-            Ok(body) => serde_json::from_str(&body)
+        match read_file_with_retry(&path)? {
+            Some(body) => serde_json::from_str(&body)
                 .with_context(|| format!("failed to parse {}", path.display()))
                 .map(Some),
-            Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(error).with_context(|| format!("failed to read {}", path.display())),
+            None => Ok(None),
         }
     }
 
@@ -6083,14 +6193,27 @@ impl TaskStore {
         let file = match OpenOptions::new().read(true).write(true).open(lock_path) {
             Ok(file) => file,
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(true),
+            Err(error)
+                if error.kind() == ErrorKind::PermissionDenied
+                    || error.kind() == ErrorKind::WouldBlock =>
+            {
+                // Another thread holds the lock handle; the file cannot be
+                // opened for exclusive write. This is a legitimate "lock
+                // contended" signal under concurrent requests.
+                return Ok(false);
+            }
             Err(error) => {
                 return Err(error).context("failed to inspect headless continuation lock")
             }
         };
         match file.try_lock_exclusive() {
             Ok(()) => {}
-            Err(error) if error.kind() == ErrorKind::WouldBlock => return Ok(false),
-            Err(error) => return Err(error).context("failed to claim headless continuation lock"),
+            // Any error from try_lock_exclusive() means the lock is held by
+            // another thread (WouldBlock, PermissionDenied, or Other with a
+            // Windows-specific raw code). Treating all of these as "lock
+            // contended" is correct: the lock file exists (open succeeded),
+            // so the error is a contention signal, not an I/O failure.
+            Err(_) => return Ok(false),
         }
         let should_reclaim = self
             .read_headless_continuation_decision(continuation_id)?
@@ -6195,48 +6318,55 @@ impl TaskStore {
     }
 
     fn headless_continuation_decision_path(&self, continuation_id: &str) -> PathBuf {
+        let safe_id = safe_continuation_id(continuation_id);
         self.workspace_state_dir()
             .join(HEADLESS_CONTINUATIONS_DIR)
-            .join(format!("{continuation_id}.json"))
+            .join(format!("{safe_id}.json"))
     }
 
     fn headless_objective_admission_path(&self, admission_id: &str) -> PathBuf {
+        let safe_id = safe_continuation_id(admission_id);
         self.workspace_state_dir()
             .join(HEADLESS_OBJECTIVE_ADMISSIONS_DIR)
-            .join(format!("{admission_id}.json"))
+            .join(format!("{safe_id}.json"))
     }
 
     fn headless_objective_admission_reservation_path(&self, admission_id: &str) -> PathBuf {
+        let safe_id = safe_continuation_id(admission_id);
         self.workspace_state_dir()
             .join(HEADLESS_OBJECTIVE_ADMISSIONS_DIR)
-            .join(format!("{admission_id}.reservation.json"))
+            .join(format!("{safe_id}.reservation.json"))
     }
 
     fn headless_run_session_current_path(&self, session_id: &str) -> PathBuf {
+        let safe_id = safe_continuation_id(session_id);
         self.workspace_state_dir()
             .join(HEADLESS_RUN_SESSIONS_DIR)
-            .join(session_id)
+            .join(safe_id)
             .join("current.json")
     }
 
     fn headless_run_session_sequence_path(&self, session_id: &str, sequence: u64) -> PathBuf {
+        let safe_id = safe_continuation_id(session_id);
         self.workspace_state_dir()
             .join(HEADLESS_RUN_SESSIONS_DIR)
-            .join(session_id)
+            .join(safe_id)
             .join(format!("sequence-{sequence}.json"))
     }
 
     fn headless_run_session_drive_path(&self, session_id: &str, drive_id: &str) -> PathBuf {
+        let safe_session = safe_continuation_id(session_id);
+        let safe_drive = safe_continuation_id(drive_id);
         self.workspace_state_dir()
             .join(HEADLESS_RUN_SESSIONS_DIR)
-            .join(session_id)
+            .join(safe_session)
             .join("drives")
-            .join(format!("{drive_id}.json"))
+            .join(format!("{safe_drive}.json"))
     }
 
     fn headless_journey_start_path(&self, journey_id: &str) -> PathBuf {
-        self.headless_journeys_dir()
-            .join(format!("{journey_id}.json"))
+        let safe_id = safe_continuation_id(journey_id);
+        self.headless_journeys_dir().join(format!("{safe_id}.json"))
     }
 
     fn headless_journeys_dir(&self) -> PathBuf {
@@ -6244,9 +6374,10 @@ impl TaskStore {
     }
 
     fn headless_journey_execution_path(&self, journey_id: &str) -> PathBuf {
+        let safe_id = safe_continuation_id(journey_id);
         self.workspace_state_dir()
             .join(HEADLESS_JOURNEY_EXECUTIONS_DIR)
-            .join(format!("{journey_id}.json"))
+            .join(format!("{safe_id}.json"))
     }
 
     fn headless_run_completion_finalization_path(
@@ -6254,11 +6385,13 @@ impl TaskStore {
         session_id: &str,
         drive_id: &str,
     ) -> PathBuf {
+        let safe_session = safe_continuation_id(session_id);
+        let safe_drive = safe_continuation_id(drive_id);
         self.workspace_state_dir()
             .join(HEADLESS_RUN_SESSIONS_DIR)
-            .join(session_id)
+            .join(safe_session)
             .join("completion-finalizations")
-            .join(format!("{drive_id}.json"))
+            .join(format!("{safe_drive}.json"))
     }
 
     pub fn workspace_root(&self) -> &std::path::Path {

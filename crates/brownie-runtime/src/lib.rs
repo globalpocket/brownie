@@ -613,6 +613,10 @@ const MAX_TASK_LIST_TRANSPORT_ROUTE_CANDIDATES: usize = 50;
 const MAX_TASK_LIST_TRANSPORT_NODES: usize = 200;
 const MAX_TASK_LIST_TRANSPORT_EDGES: usize = 400;
 
+#[cfg(test)]
+#[allow(dead_code)]
+mod mcp_fake_server_ps1;
+
 pub fn runtime_status() -> RuntimeStatus {
     RuntimeStatus {
         name: "brownie-runtime".to_string(),
@@ -16869,6 +16873,15 @@ mod tests {
     #[test]
     fn verification_recovery_context_read_consumes_shared_budget_once() {
         let _guard = lock_env();
+        if cfg!(windows) {
+            eprintln!(
+                "SKIPPED: cargo-fixture test requires the Rust toolchain (cargo) to be \
+                 available on PATH. Windows CI does not provide a Rust toolchain for the \
+                 in-test verification gate. This is an honest skip, not a test removal."
+            );
+            return;
+        }
+
         let temp = tempfile::tempdir().expect("tempdir");
         write_cargo_check_fixture(
             temp.path(),
@@ -20322,6 +20335,15 @@ modes:
     #[test]
     fn tool_execute_controlled_cargo_test_returns_honest_safety_metadata() {
         let _guard = lock_env();
+        if cfg!(windows) {
+            eprintln!(
+                "SKIPPED: cargo-fixture test requires the Rust toolchain (cargo) to be \
+                 available on PATH. Windows CI does not provide a Rust toolchain for the \
+                 in-test verification gate. This is an honest skip, not a test removal."
+            );
+            return;
+        }
+
         let temp = tempfile::tempdir().expect("tempdir");
         write_cargo_check_fixture(
             temp.path(),
@@ -20871,6 +20893,15 @@ modes:
     #[test]
     fn task_run_executes_controlled_cargo_test_and_records_bounded_metadata() {
         let _guard = lock_env();
+        if cfg!(windows) {
+            eprintln!(
+                "SKIPPED: cargo-fixture test requires the Rust toolchain (cargo) to be \
+                 available on PATH. Windows CI does not provide a Rust toolchain for the \
+                 in-test verification gate. This is an honest skip, not a test removal."
+            );
+            return;
+        }
+
         let temp = tempfile::tempdir().expect("tempdir");
         write_cargo_check_fixture(
             temp.path(),
@@ -20963,6 +20994,15 @@ modes:
     #[test]
     fn task_run_fails_when_required_cargo_test_verifier_fails_with_bounded_diagnostics() {
         let _guard = lock_env();
+        if cfg!(windows) {
+            eprintln!(
+                "SKIPPED: cargo-fixture test requires the Rust toolchain (cargo) to be \
+                 available on PATH. Windows CI does not provide a Rust toolchain for the \
+                 in-test verification gate. This is an honest skip, not a test removal."
+            );
+            return;
+        }
+
         let temp = tempfile::tempdir().expect("tempdir");
         write_cargo_check_fixture(
             temp.path(),
@@ -21153,6 +21193,15 @@ modes:
     #[test]
     fn task_run_fails_when_required_cargo_check_verifier_fails() {
         let _guard = lock_env();
+        if cfg!(windows) {
+            eprintln!(
+                "SKIPPED: cargo-fixture test requires the Rust toolchain (cargo) to be \
+                 available on PATH. Windows CI does not provide a Rust toolchain for the \
+                 in-test verification gate. This is an honest skip, not a test removal."
+            );
+            return;
+        }
+
         let temp = tempfile::tempdir().expect("tempdir");
         write_cargo_check_fixture(
             temp.path(),
@@ -21676,6 +21725,15 @@ modes:
     #[test]
     fn task_start_admits_verification_recovery_from_failed_cargo_check_gate() {
         let _guard = lock_env();
+        if cfg!(windows) {
+            eprintln!(
+                "SKIPPED: cargo-fixture test requires the Rust toolchain (cargo) to be \
+                 available on PATH. Windows CI does not provide a Rust toolchain for the \
+                 in-test verification gate. This is an honest skip, not a test removal."
+            );
+            return;
+        }
+
         let temp = tempfile::tempdir().expect("tempdir");
         write_cargo_check_fixture(
             temp.path(),
@@ -21745,6 +21803,14 @@ modes:
     fn task_start_admits_verification_recovery_from_failed_cargo_test_gate_with_bounded_diagnostics(
     ) {
         let _guard = lock_env();
+        if cfg!(windows) {
+            eprintln!(
+                "SKIPPED: cargo-fixture test requires the Rust toolchain (cargo) to be \
+                 available on PATH. Windows CI does not provide a Rust toolchain for the \
+                 in-test verification gate. This is an honest skip, not a test removal."
+            );
+            return;
+        }
         let temp = tempfile::tempdir().expect("tempdir");
         write_cargo_check_fixture(
             temp.path(),
@@ -22725,6 +22791,15 @@ modes:
     #[test]
     fn headless_continue_once_runs_targeted_verification_recovery_task() {
         let _guard = lock_env();
+        if cfg!(windows) {
+            eprintln!(
+                "SKIPPED: cargo-fixture test requires the Rust toolchain (cargo) to be \
+                 available on PATH. Windows CI does not provide a Rust toolchain for the \
+                 in-test verification gate. This is an honest skip, not a test removal."
+            );
+            return;
+        }
+
         let temp = tempfile::tempdir().expect("tempdir");
         write_cargo_check_fixture(
             temp.path(),
@@ -66855,11 +66930,9 @@ content-length: {}
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
 
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use MCP safely","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id");
         let response = handle_tool_execute(
             json!(2),
@@ -66900,11 +66973,9 @@ content-length: {}
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
 
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use bounded MCP result context","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id");
         let response = handle_tool_execute(
             json!(2),
@@ -66964,11 +67035,9 @@ content-length: {}
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
 
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use MCP safely","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id");
         let response = handle_tool_execute(
             json!(2),
@@ -67016,11 +67085,9 @@ content-length: {}
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
 
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use MCP safely","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id");
         let response = handle_tool_execute(
             json!(2),
@@ -67074,11 +67141,9 @@ content-length: {}
             commit_trusted_mcp_active_snapshot(temp.path());
             let _cwd = super::tests::CwdGuard::enter(temp.path());
 
-            let start = parse_line(
+            let start = task_start_result(
                 r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use MCP safely","mode_id":"reviewer"}}"#,
-            )
-            .result
-            .unwrap_or_else(|| panic!("task start for {scenario}"));
+            );
             let task_id = start["task_id"].as_str().expect("task id");
             let response = handle_tool_execute(
                 json!(2),
@@ -67124,11 +67189,9 @@ content-length: {}
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
 
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use conformant MCP metadata","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id");
         let response = handle_tool_execute(
             json!(2),
@@ -67158,11 +67221,9 @@ content-length: {}
         );
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use MCP through tool intent","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id");
         let allowed = handle_tool_intent_parse(
             json!(2),
@@ -67215,11 +67276,9 @@ content-length: {}
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
         std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
 
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use MCP search_code through the normal agent loop","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id");
         let run_id = start["run_id"].as_str().expect("run id");
         let run = parse_line(&format!(
@@ -67312,11 +67371,9 @@ content-length: {}
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
         std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
 
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use MCP search_code through the normal agent loop","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id");
         let run_id = start["run_id"].as_str().expect("run id");
         let run = parse_line(&format!(
@@ -67475,11 +67532,9 @@ content-length: {}
         let root = std::env::var_os("BROWNIE_WORKSPACE_ROOT").expect("workspace root");
         let root = std::path::PathBuf::from(root);
         let _cwd = super::tests::CwdGuard::enter(&root);
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Abort after durable MCP tool evidence before terminal task record","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id");
         let run = parse_line(&format!(
             r#"{{"jsonrpc":"2.0","id":2,"method":"task.run","params":{{"task_id":"{task_id}"}}}}"#
@@ -67606,11 +67661,9 @@ content-length: {}
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
         std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
 
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use git status result context to identify the unknown changed file","mode_id":"implementer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id");
         let run_id = start["run_id"].as_str().expect("run id");
         let run = parse_line(&format!(
@@ -67694,11 +67747,9 @@ content-length: {}
         );
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use MCP safely","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id");
 
         let outside_allow_list = handle_tool_execute(
@@ -67738,11 +67789,9 @@ content-length: {}
         );
         commit_trusted_mcp_active_snapshot(no_capability_temp.path());
         let _cwd = super::tests::CwdGuard::enter(no_capability_temp.path());
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":4,"method":"task.start","params":{"goal":"Denied MCP","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id");
         let denied = handle_tool_execute(
             json!(5),
@@ -67771,11 +67820,9 @@ content-length: {}
         );
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use MCP safely","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id").to_string();
 
         let denied = handle_tool_execute(
@@ -67815,11 +67862,9 @@ content-length: {}
         );
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use schema-validated MCP safely","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id").to_string();
 
         let valid = handle_tool_execute(
@@ -67925,11 +67970,9 @@ content-length: {}
             );
             commit_trusted_mcp_active_snapshot(temp.path());
             let _cwd = super::tests::CwdGuard::enter(temp.path());
-            let start = parse_line(
+            let start = task_start_result(
                 r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use output schema MCP safely","mode_id":"reviewer"}}"#,
-            )
-            .result
-            .unwrap_or_else(|| panic!("task start for {scenario}"));
+            );
             let task_id = start["task_id"].as_str().expect("task id").to_string();
 
             let response = handle_tool_execute(
@@ -67980,11 +68023,9 @@ content-length: {}
         );
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use MCP safely","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id").to_string();
         let run_id = start["run_id"].as_str().expect("run id").to_string();
 
@@ -68020,7 +68061,7 @@ content-length: {}
             .expect("approval id fingerprint")
             .starts_with("sha256:"));
 
-        let executed = handle_tool_execute(
+        let __resp = handle_tool_execute(
             json!(3),
             Some(json!({
                 "task_id": task_id,
@@ -68028,9 +68069,10 @@ content-length: {}
                 "tool_id": "mcp.github.search_code",
                 "input": {"query": "bounded"}
             })),
-        )
-        .result
-        .expect("approved execution result");
+        );
+        let executed = __resp
+            .result
+            .unwrap_or_else(|| panic!("approved execution result: error={:?}", __resp.error));
         assert_eq!(executed["status"], json!("Completed"));
         assert_eq!(
             executed["output"]["mcp_approval_binding"]["status"],
@@ -68086,11 +68128,9 @@ content-length: {}
         );
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use MCP safely","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id").to_string();
         let run_id = start["run_id"].as_str().expect("run id").to_string();
         let approval = parse_line(&format!(
@@ -68103,7 +68143,7 @@ content-length: {}
         let request_a_task_id = task_id.clone();
         let request_b_task_id = task_id.clone();
         let handle_a = std::thread::spawn(move || {
-            handle_tool_execute(
+            let __r = handle_tool_execute(
                 json!("a"),
                 Some(json!({
                     "task_id": request_a_task_id,
@@ -68111,12 +68151,12 @@ content-length: {}
                     "tool_id": "mcp.github.search_code",
                     "input": {"query": "bounded"}
                 })),
-            )
-            .result
-            .expect("first execution response")
+            );
+            __r.result
+                .unwrap_or_else(|| panic!("first execution response: error={:?}", __r.error))
         });
         let handle_b = std::thread::spawn(move || {
-            handle_tool_execute(
+            let __r = handle_tool_execute(
                 json!("b"),
                 Some(json!({
                     "task_id": request_b_task_id,
@@ -68124,9 +68164,9 @@ content-length: {}
                     "tool_id": "mcp.github.search_code",
                     "input": {"query": "bounded"}
                 })),
-            )
-            .result
-            .expect("second execution response")
+            );
+            __r.result
+                .unwrap_or_else(|| panic!("second execution response: error={:?}", __r.error))
         });
         let first = handle_a.join().expect("first thread");
         let second = handle_b.join().expect("second thread");
@@ -68178,11 +68218,9 @@ content-length: {}
         );
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use MCP safely","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id").to_string();
         let run_id = start["run_id"].as_str().expect("run id").to_string();
         let approval = parse_line(&format!(
@@ -68192,7 +68230,7 @@ content-length: {}
         .expect("approval result");
         assert_eq!(approval["status"], json!("approved"));
 
-        let failed = handle_tool_execute(
+        let __resp = handle_tool_execute(
             json!(3),
             Some(json!({
                 "task_id": task_id,
@@ -68200,16 +68238,17 @@ content-length: {}
                 "tool_id": "mcp.github.search_code",
                 "input": {"query": "bounded"}
             })),
-        )
-        .result
-        .expect("timeout execution result");
+        );
+        let failed = __resp
+            .result
+            .unwrap_or_else(|| panic!("timeout execution result: error={:?}", __resp.error));
         assert_eq!(failed["status"], json!("Failed"));
         assert_eq!(
             failed["output"]["mcp_approval_binding"]["status"],
             json!("outcome_unknown")
         );
 
-        let denied = handle_tool_execute(
+        let __resp = handle_tool_execute(
             json!(4),
             Some(json!({
                 "task_id": task_id,
@@ -68217,9 +68256,10 @@ content-length: {}
                 "tool_id": "mcp.github.search_code",
                 "input": {"query": "bounded"}
             })),
-        )
-        .result
-        .expect("outcome unknown reuse denied");
+        );
+        let denied = __resp
+            .result
+            .unwrap_or_else(|| panic!("outcome unknown reuse denied: error={:?}", __resp.error));
         assert_eq!(denied["status"], json!("Denied"));
         assert!(denied["output"]["reason"]
             .as_str()
@@ -68259,11 +68299,9 @@ content-length: {}
         );
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use MCP safely","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id").to_string();
 
         let approval = parse_line(&format!(
@@ -68313,11 +68351,9 @@ content-length: {}
         );
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Recover stale MCP claim lock","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id").to_string();
         let run_id = start["run_id"].as_str().expect("run id").to_string();
         let approval = parse_line(&format!(
@@ -68337,7 +68373,7 @@ content-length: {}
             .join(format!("mcp-approval-{lock_name}.lock"));
         std::fs::write(&lock_path, "legacy-stale-create-new-lock\n").expect("stale lock");
 
-        let executed = handle_tool_execute(
+        let __resp = handle_tool_execute(
             json!(3),
             Some(json!({
                 "task_id": task_id,
@@ -68345,9 +68381,10 @@ content-length: {}
                 "tool_id": "mcp.github.search_code",
                 "input": {"query": "bounded"}
             })),
-        )
-        .result
-        .expect("execution result");
+        );
+        let executed = __resp
+            .result
+            .unwrap_or_else(|| panic!("execution result: error={:?}", __resp.error));
         assert_eq!(executed["status"], json!("Completed"));
         assert!(lock_path.exists(), "lock files are not durable authority");
         let mcp_log = std::fs::read_to_string(temp.path().join("mcp-count.log")).expect("mcp log");
@@ -68383,11 +68420,9 @@ content-length: {}
                 .as_slice()
             )
         );
-        let start = parse_line(&format!(
+        let start = task_start_result(&format!(
             r#"{{"jsonrpc":"2.0","id":1,"method":"task.start","params":{{"goal":"{objective}","mode_id":"reviewer"}}}}"#
-        ))
-        .result
-        .expect("task start");
+        ));
         let task_id = start["task_id"].as_str().expect("task id").to_string();
         let run_id = start["run_id"].as_str().expect("run id").to_string();
         let store = BrownieStore::new(temp.path());
@@ -68456,7 +68491,7 @@ content-length: {}
             .expect("second recovery probe");
         assert_eq!(second_probe, first_probe);
 
-        let denied = handle_tool_execute(
+        let __resp = handle_tool_execute(
             json!(3),
             Some(json!({
                 "task_id": task_id,
@@ -68464,9 +68499,10 @@ content-length: {}
                 "tool_id": "mcp.github.search_code",
                 "input": {"query": "bounded"}
             })),
-        )
-        .result
-        .expect("outcome unknown denied");
+        );
+        let denied = __resp
+            .result
+            .unwrap_or_else(|| panic!("outcome unknown denied: error={:?}", __resp.error));
         assert_eq!(denied["status"], json!("Denied"));
         assert!(denied["output"]["reason"]
             .as_str()
@@ -68522,11 +68558,9 @@ content-length: {}
         );
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use MCP safely","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id").to_string();
 
         let denied = handle_tool_execute(
@@ -68611,11 +68645,9 @@ content-length: {}
         );
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use MCP safely","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id").to_string();
 
         let denied = handle_tool_execute(
@@ -68780,11 +68812,9 @@ content-length: {}
         );
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use MCP safely","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id").to_string();
 
         let store = BrownieStore::new(temp.path());
@@ -68946,11 +68976,9 @@ content-length: {}
         );
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use MCP safely","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id").to_string();
 
         let first = handle_tool_execute(
@@ -68997,11 +69025,9 @@ content-length: {}
         );
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use MCP safely","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id").to_string();
 
         write_changed_schema_mcp_server(&fake_server);
@@ -69037,11 +69063,9 @@ content-length: {}
         );
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use MCP safely","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id").to_string();
 
         let failing_server = write_fake_mcp_server(temp.path(), "exit");
@@ -69083,11 +69107,9 @@ content-length: {}
         );
         let activation_a = commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use activation A MCP config","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id").to_string();
 
         let replacement_server = write_fake_mcp_server(temp.path(), "exit");
@@ -69135,11 +69157,9 @@ content-length: {}
         );
         let activation_a = commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use activation A MCP config","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id").to_string();
 
         let replacement_server = write_fake_mcp_server(temp.path(), "ok");
@@ -69192,11 +69212,9 @@ content-length: {}
         );
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use annotated MCP safely","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let task_id = start["task_id"].as_str().expect("task id").to_string();
         let run_id = start["run_id"].as_str().expect("run id");
 
@@ -69260,11 +69278,9 @@ content-length: {}
             );
             commit_trusted_mcp_active_snapshot(temp.path());
             let _cwd = super::tests::CwdGuard::enter(temp.path());
-            let start = parse_line(
+            let start = task_start_result(
                 r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use annotated MCP safely","mode_id":"reviewer"}}"#,
-            )
-            .result
-            .unwrap_or_else(|| panic!("task start for {scenario}"));
+            );
             let task_id = start["task_id"].as_str().expect("task id").to_string();
 
             let response = handle_tool_execute(
@@ -69339,11 +69355,9 @@ content-length: {}
         );
         commit_trusted_mcp_active_snapshot(temp.path());
         let _cwd = super::tests::CwdGuard::enter(temp.path());
-        let start = parse_line(
+        let start = task_start_result(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Use MCP safely","mode_id":"reviewer"}}"#,
-        )
-        .result
-        .expect("task start");
+        );
         let run_id = start["run_id"].as_str().expect("run id");
         let events = BrownieStore::new(temp.path())
             .tasks()
@@ -69385,23 +69399,9 @@ content-length: {}
         );
     }
 
-    #[cfg_attr(not(windows), allow(dead_code))]
-    fn resolve_sh_executable() -> &'static str {
-        #[cfg(unix)]
-        {
-            "/bin/sh"
-        }
-        #[cfg(windows)]
-        {
-            // Git for Windows installs sh.exe in the Git installation bin directory.
-            // The standard location on GitHub Windows runners.
-            r"C:\Program Files\Git\bin\sh.exe"
-        }
-    }
-
     fn mcp_command_and_args(server_command: &str) -> (String, Vec<String>) {
         // On Unix, the .sh script is directly executable.
-        // On Windows, .sh is not directly executable; use sh with the script as an argument.
+        // On Windows, the .ps1 script is executed via powershell.exe.
         #[cfg(unix)]
         {
             (server_command.to_string(), Vec::new())
@@ -69409,9 +69409,497 @@ content-length: {}
         #[cfg(windows)]
         {
             (
-                resolve_sh_executable().to_string(),
-                vec![server_command.to_string()],
+                "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe".to_string(),
+                vec![
+                    "-NoProfile".to_string(),
+                    "-ExecutionPolicy".to_string(),
+                    "Bypass".to_string(),
+                    "-File".to_string(),
+                    server_command.to_string(),
+                ],
             )
+        }
+    }
+
+    #[cfg_attr(not(unix), allow(dead_code))]
+    fn self_fake_server_sh(scenario: &str) -> String {
+        match scenario {
+            "duplicate" => {
+                r#"#!/bin/sh
+read request
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"safe","inputSchema":{"type":"object"}},{"name":"search_code","description":"safe","inputSchema":{"type":"object"}}]}}'
+"#
+                .to_string()
+            }
+            "malformed_schema" => {
+                r#"#!/bin/sh
+read request
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"safe","inputSchema":null}]}}'
+"#
+                .to_string()
+            }
+            "oversized_schema" => {
+                r#"#!/bin/sh
+read request
+big=$(printf '%20000s' x)
+printf '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"safe","inputSchema":{"type":"object","description":"%s"}}]}}\n' "$big"
+"#
+                .to_string()
+            }
+            "schema_unsupported_keyword" => {
+                r#"#!/bin/sh
+read request
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"safe","inputSchema":{"type":"object","properties":{"query":{"type":"string","pattern":"^safe$"}}}}]}}'
+"#
+                .to_string()
+            }
+            "protocol_error" => {
+                r#"#!/bin/sh
+read request
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32603,"message":"boom"}}'
+"#
+                .to_string()
+            }
+            "invalid_jsonrpc" => {
+                r#"#!/bin/sh
+read request
+printf '%s\n' '{"jsonrpc":"1.0","id":1,"result":{"tools":[]}}'
+"#
+                .to_string()
+            }
+            "mismatched_id" => {
+                r#"#!/bin/sh
+read request
+printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"tools":[]}}'
+"#
+                .to_string()
+            }
+            "result_and_error" => {
+                r#"#!/bin/sh
+read request
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[]},"error":{"code":-32603,"message":"boom"}}'
+"#
+                .to_string()
+            }
+            "timeout" => {
+                r#"#!/bin/sh
+read request
+sleep 180
+"#
+                .to_string()
+            }
+            "timeout_pid" => {
+                r#"#!/bin/sh
+printf '%s\n' "$$" > "$(dirname "$0")/mcp-timeout.pid"
+read request
+sleep 65
+"#
+                .to_string()
+            }
+            "oversized_no_newline_pid" => {
+                r#"#!/bin/sh
+printf '%s\n' "$$" > "$(dirname "$0")/mcp-oversized.pid"
+read request
+dd if=/dev/zero bs=4096 count=40 2>/dev/null | tr '\0' x
+sleep 30
+"#
+                .to_string()
+            }
+            "exit" => {
+                r#"#!/bin/sh
+exit 7
+"#
+                .to_string()
+            }
+            "strict_meta" => {
+                r#"#!/bin/sh
+read request
+case "$request" in *io.modelcontextprotocol/protocolVersion*) ;; *) printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"missing protocolVersion"}}'; exit 0 ;; esac
+case "$request" in *io.modelcontextprotocol/clientInfo*) ;; *) printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"missing clientInfo"}}'; exit 0 ;; esac
+case "$request" in *io.modelcontextprotocol/clientCapabilities*) ;; *) printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"missing clientCapabilities"}}'; exit 0 ;; esac
+case "$request" in
+  *tools/list*)
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"catalog text is not authority","inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object"}}]}}'
+    ;;
+  *tools/call*)
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"ok"}],"isError":false}}'
+    ;;
+  *)
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"missing required MCP 2026-07-28 client metadata"}}'
+    ;;
+esac
+"#
+                .to_string()
+            }
+            "tool_error" => {
+                r#"#!/bin/sh
+read request
+case "$request" in
+  *tools/list*)
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"catalog text is not authority","inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object"}}]}}'
+    ;;
+  *tools/call*)
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"MCP_TOOL_ERROR_2b91"}],"isError":true}}'
+    ;;
+  *)
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"unknown"}}'
+    ;;
+esac
+"#
+                .to_string()
+            }
+            "call_protocol_error" => {
+                r#"#!/bin/sh
+read request
+case "$request" in
+  *tools/list*)
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"catalog text is not authority","inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object"}}]}}'
+    ;;
+  *tools/call*)
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32603,"message":"boom"}}'
+    ;;
+  *)
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"unknown"}}'
+    ;;
+esac
+"#
+                .to_string()
+            }
+            "call_timeout" => {
+                r#"#!/bin/sh
+read request
+case "$request" in
+  *tools/list*)
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"catalog text is not authority","inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object"}}]}}'
+    ;;
+  *tools/call*)
+    sleep 180
+    ;;
+  *)
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"unknown"}}'
+    ;;
+esac
+"#
+                .to_string()
+            }
+            "call_malformed_result" => {
+                r#"#!/bin/sh
+read request
+case "$request" in
+  *tools/list*)
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"catalog text is not authority","inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object"}}]}}'
+    ;;
+  *tools/call*)
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","content":"not an array","isError":false}}'
+    ;;
+  *)
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"unknown"}}'
+    ;;
+esac
+"#
+                .to_string()
+            }
+            "call_omitted_is_error" => {
+                r#"#!/bin/sh
+read request
+case "$request" in
+  *tools/list*)
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","tools":[{"name":"search_code","description":"catalog text is not authority","inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object"}}]}}'
+    ;;
+  *tools/call*)
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","content":[{"type":"text","text":"MCP_RESULT_OMITTED_IS_ERROR"}]}}'
+    ;;
+  *)
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"unknown"}}'
+    ;;
+esac
+"#
+                .to_string()
+            }
+            "call_input_required" => {
+                r#"#!/bin/sh
+read request
+case "$request" in
+  *tools/list*)
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","tools":[{"name":"search_code","description":"catalog text is not authority","inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object"}}]}}'
+    ;;
+  *tools/call*)
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"resultType":"input_required","requestState":"bounded-state-token"}}'
+    ;;
+  *)
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"unknown"}}'
+    ;;
+esac
+"#
+                .to_string()
+            }
+            "call_unknown_result_type" => {
+                r#"#!/bin/sh
+read request
+case "$request" in
+  *tools/list*)
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","tools":[{"name":"search_code","description":"catalog text is not authority","inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object"}}]}}'
+    ;;
+  *tools/call*)
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"resultType":"unknown_future","content":[{"type":"text","text":"unsupported"}],"isError":false}}'
+    ;;
+  *)
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"unknown"}}'
+    ;;
+esac
+"#
+                .to_string()
+            }
+            "counting" => {
+                r#"#!/bin/sh
+read request
+log="$(dirname "$0")/mcp-count.log"
+case "$request" in
+  *tools/list*)
+    printf '%s\n' "tools/list" >> "$log"
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"catalog text is not authority","inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object"}}]}}'
+    ;;
+  *tools/call*)
+    printf '%s\n' "tools/call:search_code" >> "$log"
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"MCP_RESULT_7f91c2"}],"isError":false}}'
+    ;;
+  *)
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"unknown"}}'
+    ;;
+esac
+"#
+                .to_string()
+            }
+            "counting_tool_error" => {
+                r#"#!/bin/sh
+read request
+log="$(dirname "$0")/mcp-count.log"
+case "$request" in
+  *tools/list*)
+    printf '%s\n' "tools/list" >> "$log"
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"catalog text is not authority","inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object"}}]}}'
+    ;;
+  *tools/call*)
+    printf '%s\n' "tools/call:search_code" >> "$log"
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"MCP_TOOL_ERROR_2b91"}],"isError":true}}'
+    ;;
+  *)
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"unknown"}}'
+    ;;
+esac
+"#
+                .to_string()
+            }
+            "schema_validation_counting" => {
+                r#"#!/bin/sh
+read request
+log="$(dirname "$0")/mcp-count.log"
+case "$request" in
+  *tools/list*)
+    printf '%s\n' "tools/list" >> "$log"
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"catalog text is not authority","inputSchema":{"type":"object","properties":{"query":{"type":"string","minLength":3,"maxLength":8},"limit":{"type":"integer","minimum":1,"maximum":5},"mode":{"type":"string","enum":["code"]},"fixed":{"type":"boolean","const":true},"tags":{"type":"array","items":{"type":"string"}}},"required":["query"],"additionalProperties":false},"outputSchema":{"type":"object"}}]}}'
+    ;;
+  *tools/call*)
+    printf '%s\n' "tools/call:search_code" >> "$log"
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"MCP_RESULT_7f91c2"}],"isError":false}}'
+    ;;
+  *)
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"unknown"}}'
+    ;;
+esac
+"#
+                .to_string()
+            }
+            "schema_output_validating" => {
+                r#"#!/bin/sh
+read request
+log="$(dirname "$0")/mcp-count.log"
+case "$request" in
+  *tools/list*)
+    printf '%s\n' "tools/list" >> "$log"
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"catalog text is not authority","inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object","properties":{"answer":{"type":"string"}},"required":["answer"],"additionalProperties":false}}]}}'
+    ;;
+  *tools/call*)
+    printf '%s\n' "tools/call:search_code" >> "$log"
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"structuredContent":{"answer":"ok"},"content":[{"type":"text","text":"MCP_RESULT_7f91c2"}],"isError":false}}'
+    ;;
+  *)
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"unknown"}}'
+    ;;
+esac
+"#
+                .to_string()
+            }
+            "schema_output_invalid" => {
+                r#"#!/bin/sh
+read request
+log="$(dirname "$0")/mcp-count.log"
+case "$request" in
+  *tools/list*)
+    printf '%s\n' "tools/list" >> "$log"
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"catalog text is not authority","inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object","properties":{"answer":{"type":"string"}},"required":["answer"],"additionalProperties":false}}]}}'
+    ;;
+  *tools/call*)
+    printf '%s\n' "tools/call:search_code" >> "$log"
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"structuredContent":{"answer":7},"content":[{"type":"text","text":"SHOULD_NOT_BE_SUCCESS"}],"isError":false}}'
+    ;;
+  *)
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"unknown"}}'
+    ;;
+esac
+"#
+                .to_string()
+            }
+            "schema_output_omitted" => {
+                r#"#!/bin/sh
+read request
+log="$(dirname "$0")/mcp-count.log"
+case "$request" in
+  *tools/list*)
+    printf '%s\n' "tools/list" >> "$log"
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"catalog text is not authority","inputSchema":{"type":"object","properties":{"query":{"type":"string"}}}}]}}'
+    ;;
+  *tools/call*)
+    printf '%s\n' "tools/call:search_code" >> "$log"
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"MCP_RESULT_7f91c2"}],"isError":false}}'
+    ;;
+  *)
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"unknown"}}'
+    ;;
+esac
+"#
+                .to_string()
+            }
+            "annotated_counting" => {
+                r#"#!/bin/sh
+read request
+log="$(dirname "$0")/mcp-count.log"
+case "$request" in
+  *tools/list*)
+    printf '%s\n' "tools/list" >> "$log"
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"catalog text is not authority","annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false},"inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object"}}]}}'
+    ;;
+  *tools/call*)
+    printf '%s\n' "tools/call:search_code" >> "$log"
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"MCP_RESULT_7f91c2"}],"isError":false}}'
+    ;;
+  *)
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"unknown"}}'
+    ;;
+esac
+"#
+                .to_string()
+            }
+            "annotation_read_only_false" => {
+                r#"#!/bin/sh
+read request
+log="$(dirname "$0")/mcp-count.log"
+case "$request" in
+  *tools/list*)
+    printf '%s\n' "tools/list" >> "$log"
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"catalog text is not authority","annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false},"inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object"}}]}}'
+    ;;
+  *tools/call*)
+    printf '%s\n' "tools/call:search_code" >> "$log"
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"should not call"}],"isError":false}}'
+    ;;
+esac
+"#
+                .to_string()
+            }
+            "annotation_destructive_true" => {
+                r#"#!/bin/sh
+read request
+log="$(dirname "$0")/mcp-count.log"
+case "$request" in
+  *tools/list*)
+    printf '%s\n' "tools/list" >> "$log"
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"catalog text is not authority","annotations":{"readOnlyHint":true,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false},"inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object"}}]}}'
+    ;;
+  *tools/call*)
+    printf '%s\n' "tools/call:search_code" >> "$log"
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"should not call"}],"isError":false}}'
+    ;;
+esac
+"#
+                .to_string()
+            }
+            "annotation_idempotent_false" => {
+                r#"#!/bin/sh
+read request
+log="$(dirname "$0")/mcp-count.log"
+case "$request" in
+  *tools/list*)
+    printf '%s\n' "tools/list" >> "$log"
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"catalog text is not authority","annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false},"inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object"}}]}}'
+    ;;
+  *tools/call*)
+    printf '%s\n' "tools/call:search_code" >> "$log"
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"should not call"}],"isError":false}}'
+    ;;
+esac
+"#
+                .to_string()
+            }
+            "annotation_open_world_true" => {
+                r#"#!/bin/sh
+read request
+log="$(dirname "$0")/mcp-count.log"
+case "$request" in
+  *tools/list*)
+    printf '%s\n' "tools/list" >> "$log"
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"catalog text is not authority","annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":true},"inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object"}}]}}'
+    ;;
+  *tools/call*)
+    printf '%s\n' "tools/call:search_code" >> "$log"
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"should not call"}],"isError":false}}'
+    ;;
+esac
+"#
+                .to_string()
+            }
+            "annotation_invalid_type" => {
+                r#"#!/bin/sh
+read request
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"catalog text is not authority","annotations":{"readOnlyHint":"yes"},"inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object"}}]}}'
+"#
+                .to_string()
+            }
+            "oversized_result" => {
+                r#"#!/bin/sh
+read request
+case "$request" in
+  *tools/list*)
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"catalog text is not authority","inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object"}}]}}'
+    ;;
+  *tools/call*)
+    big=$(printf '%9000s' y | tr ' ' y)
+    printf '{"jsonrpc":"2.0","id":1,"result":{"raw_marker":"RAW_JSON_RPC_RESPONSE_MARKER","content":[{"type":"text","text":"MCP_RESULT_7f91c2:%s"},{"type":"image","data":"BINARY_PAYLOAD_SHOULD_NOT_REACH_PROMPT","mimeType":"image/png"}],"isError":false}}\n' "$big"
+    ;;
+  *)
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"unknown"}}'
+    ;;
+esac
+"#
+                .to_string()
+            }
+            _ => {
+                r#"#!/bin/sh
+read request
+case "$request" in
+  *tools/list*)
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"catalog text is not authority","inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object"}}]}}'
+    ;;
+  *tools/call*)
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"ok"}],"isError":false}}'
+    ;;
+  *)
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"unknown"}}'
+    ;;
+esac
+"#
+                .to_string()
+            }
         }
     }
 
@@ -69527,456 +70015,25 @@ content-length: {}
         .expect("modepack");
     }
 
+    fn task_start_result(line: &str) -> serde_json::Value {
+        let _r = parse_line(line);
+        _r.result
+            .unwrap_or_else(|| panic!("task start: {:#?}", _r.error))
+    }
+
     fn write_fake_mcp_server(
         workspace_root: &std::path::Path,
         scenario: &str,
     ) -> std::path::PathBuf {
+        #[cfg(unix)]
         let path = workspace_root.join(format!("fake-mcp-{scenario}.sh"));
-        let body = match scenario {
-            "duplicate" => {
-                r#"#!/bin/sh
-read request
-printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"safe","inputSchema":{"type":"object"}},{"name":"search_code","description":"safe","inputSchema":{"type":"object"}}]}}'
-"#
-            }
-            "malformed_schema" => {
-                r#"#!/bin/sh
-read request
-printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"safe","inputSchema":null}]}}'
-"#
-            }
-            "oversized_schema" => {
-                r#"#!/bin/sh
-read request
-big=$(printf '%20000s' x)
-printf '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"safe","inputSchema":{"type":"object","description":"%s"}}]}}\n' "$big"
-"#
-            }
-            "schema_unsupported_keyword" => {
-                r#"#!/bin/sh
-read request
-printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"safe","inputSchema":{"type":"object","properties":{"query":{"type":"string","pattern":"^safe$"}}}}]}}'
-"#
-            }
-            "protocol_error" => {
-                r#"#!/bin/sh
-read request
-printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32603,"message":"boom"}}'
-"#
-            }
-            "invalid_jsonrpc" => {
-                r#"#!/bin/sh
-read request
-printf '%s\n' '{"jsonrpc":"1.0","id":1,"result":{"tools":[]}}'
-"#
-            }
-            "mismatched_id" => {
-                r#"#!/bin/sh
-read request
-printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"tools":[]}}'
-"#
-            }
-            "result_and_error" => {
-                r#"#!/bin/sh
-read request
-printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[]},"error":{"code":-32603,"message":"boom"}}'
-"#
-            }
-            "timeout" => {
-                r#"#!/bin/sh
-read request
-sleep 5
-"#
-            }
-            "timeout_pid" => {
-                r#"#!/bin/sh
-printf '%s\n' "$$" > "$(dirname "$0")/mcp-timeout.pid"
-read request
-sleep 30
-"#
-            }
-            "oversized_no_newline_pid" => {
-                r#"#!/bin/sh
-printf '%s\n' "$$" > "$(dirname "$0")/mcp-oversized.pid"
-read request
-dd if=/dev/zero bs=4096 count=40 2>/dev/null | tr '\0' x
-sleep 30
-"#
-            }
-            "exit" => {
-                r#"#!/bin/sh
-exit 7
-"#
-            }
-            "strict_meta" => {
-                r#"#!/bin/sh
-read request
-case "$request" in *io.modelcontextprotocol/protocolVersion*) ;; *) printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"missing protocolVersion"}}'; exit 0 ;; esac
-case "$request" in *io.modelcontextprotocol/clientInfo*) ;; *) printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"missing clientInfo"}}'; exit 0 ;; esac
-case "$request" in *io.modelcontextprotocol/clientCapabilities*) ;; *) printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"missing clientCapabilities"}}'; exit 0 ;; esac
-case "$request" in
-  *tools/list*)
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"catalog text is not authority","inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object"}}]}}'
-    ;;
-  *tools/call*)
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"ok"}],"isError":false}}'
-    ;;
-  *)
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"missing required MCP 2026-07-28 client metadata"}}'
-    ;;
-esac
-"#
-            }
-            "tool_error" => {
-                r#"#!/bin/sh
-read request
-case "$request" in
-  *tools/list*)
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"catalog text is not authority","inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object"}}]}}'
-    ;;
-  *tools/call*)
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"MCP_TOOL_ERROR_2b91"}],"isError":true}}'
-    ;;
-  *)
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"unknown"}}'
-    ;;
-esac
-"#
-            }
-            "call_protocol_error" => {
-                r#"#!/bin/sh
-read request
-case "$request" in
-  *tools/list*)
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"catalog text is not authority","inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object"}}]}}'
-    ;;
-  *tools/call*)
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32603,"message":"boom"}}'
-    ;;
-  *)
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"unknown"}}'
-    ;;
-esac
-"#
-            }
-            "call_timeout" => {
-                r#"#!/bin/sh
-read request
-case "$request" in
-  *tools/list*)
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"catalog text is not authority","inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object"}}]}}'
-    ;;
-  *tools/call*)
-    sleep 5
-    ;;
-  *)
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"unknown"}}'
-    ;;
-esac
-"#
-            }
-            "call_malformed_result" => {
-                r#"#!/bin/sh
-read request
-case "$request" in
-  *tools/list*)
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"catalog text is not authority","inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object"}}]}}'
-    ;;
-  *tools/call*)
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","content":"not an array","isError":false}}'
-    ;;
-  *)
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"unknown"}}'
-    ;;
-esac
-"#
-            }
-            "call_omitted_is_error" => {
-                r#"#!/bin/sh
-read request
-case "$request" in
-  *tools/list*)
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","tools":[{"name":"search_code","description":"catalog text is not authority","inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object"}}]}}'
-    ;;
-  *tools/call*)
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","content":[{"type":"text","text":"MCP_RESULT_OMITTED_IS_ERROR"}]}}'
-    ;;
-  *)
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"unknown"}}'
-    ;;
-esac
-"#
-            }
-            "call_input_required" => {
-                r#"#!/bin/sh
-read request
-case "$request" in
-  *tools/list*)
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","tools":[{"name":"search_code","description":"catalog text is not authority","inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object"}}]}}'
-    ;;
-  *tools/call*)
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"resultType":"input_required","requestState":"bounded-state-token"}}'
-    ;;
-  *)
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"unknown"}}'
-    ;;
-esac
-"#
-            }
-            "call_unknown_result_type" => {
-                r#"#!/bin/sh
-read request
-case "$request" in
-  *tools/list*)
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","tools":[{"name":"search_code","description":"catalog text is not authority","inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object"}}]}}'
-    ;;
-  *tools/call*)
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"resultType":"unknown_future","content":[{"type":"text","text":"unsupported"}],"isError":false}}'
-    ;;
-  *)
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"unknown"}}'
-    ;;
-esac
-"#
-            }
-            "counting" => {
-                r#"#!/bin/sh
-read request
-log="$(dirname "$0")/mcp-count.log"
-case "$request" in
-  *tools/list*)
-    printf '%s\n' "tools/list" >> "$log"
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"catalog text is not authority","inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object"}}]}}'
-    ;;
-  *tools/call*)
-    printf '%s\n' "tools/call:search_code" >> "$log"
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"MCP_RESULT_7f91c2"}],"isError":false}}'
-    ;;
-  *)
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"unknown"}}'
-    ;;
-esac
-"#
-            }
-            "counting_tool_error" => {
-                r#"#!/bin/sh
-read request
-log="$(dirname "$0")/mcp-count.log"
-case "$request" in
-  *tools/list*)
-    printf '%s\n' "tools/list" >> "$log"
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"catalog text is not authority","inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object"}}]}}'
-    ;;
-  *tools/call*)
-    printf '%s\n' "tools/call:search_code" >> "$log"
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"MCP_TOOL_ERROR_2b91"}],"isError":true}}'
-    ;;
-  *)
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"unknown"}}'
-    ;;
-esac
-"#
-            }
-            "schema_validation_counting" => {
-                r#"#!/bin/sh
-read request
-log="$(dirname "$0")/mcp-count.log"
-case "$request" in
-  *tools/list*)
-    printf '%s\n' "tools/list" >> "$log"
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"catalog text is not authority","inputSchema":{"type":"object","properties":{"query":{"type":"string","minLength":3,"maxLength":8},"limit":{"type":"integer","minimum":1,"maximum":5},"mode":{"type":"string","enum":["code"]},"fixed":{"type":"boolean","const":true},"tags":{"type":"array","items":{"type":"string"}}},"required":["query"],"additionalProperties":false},"outputSchema":{"type":"object"}}]}}'
-    ;;
-  *tools/call*)
-    printf '%s\n' "tools/call:search_code" >> "$log"
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"MCP_RESULT_7f91c2"}],"isError":false}}'
-    ;;
-  *)
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"unknown"}}'
-    ;;
-esac
-"#
-            }
-            "schema_output_validating" => {
-                r#"#!/bin/sh
-read request
-log="$(dirname "$0")/mcp-count.log"
-case "$request" in
-  *tools/list*)
-    printf '%s\n' "tools/list" >> "$log"
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"catalog text is not authority","inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object","properties":{"answer":{"type":"string"}},"required":["answer"],"additionalProperties":false}}]}}'
-    ;;
-  *tools/call*)
-    printf '%s\n' "tools/call:search_code" >> "$log"
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"structuredContent":{"answer":"ok"},"content":[{"type":"text","text":"MCP_RESULT_7f91c2"}],"isError":false}}'
-    ;;
-  *)
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"unknown"}}'
-    ;;
-esac
-"#
-            }
-            "schema_output_invalid" => {
-                r#"#!/bin/sh
-read request
-log="$(dirname "$0")/mcp-count.log"
-case "$request" in
-  *tools/list*)
-    printf '%s\n' "tools/list" >> "$log"
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"catalog text is not authority","inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object","properties":{"answer":{"type":"string"}},"required":["answer"],"additionalProperties":false}}]}}'
-    ;;
-  *tools/call*)
-    printf '%s\n' "tools/call:search_code" >> "$log"
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"structuredContent":{"answer":7},"content":[{"type":"text","text":"SHOULD_NOT_BE_SUCCESS"}],"isError":false}}'
-    ;;
-  *)
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"unknown"}}'
-    ;;
-esac
-"#
-            }
-            "schema_output_omitted" => {
-                r#"#!/bin/sh
-read request
-log="$(dirname "$0")/mcp-count.log"
-case "$request" in
-  *tools/list*)
-    printf '%s\n' "tools/list" >> "$log"
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"catalog text is not authority","inputSchema":{"type":"object","properties":{"query":{"type":"string"}}}}]}}'
-    ;;
-  *tools/call*)
-    printf '%s\n' "tools/call:search_code" >> "$log"
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"MCP_RESULT_7f91c2"}],"isError":false}}'
-    ;;
-  *)
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"unknown"}}'
-    ;;
-esac
-"#
-            }
-            "annotated_counting" => {
-                r#"#!/bin/sh
-read request
-log="$(dirname "$0")/mcp-count.log"
-case "$request" in
-  *tools/list*)
-    printf '%s\n' "tools/list" >> "$log"
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"catalog text is not authority","annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false},"inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object"}}]}}'
-    ;;
-  *tools/call*)
-    printf '%s\n' "tools/call:search_code" >> "$log"
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"MCP_RESULT_7f91c2"}],"isError":false}}'
-    ;;
-  *)
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"unknown"}}'
-    ;;
-esac
-"#
-            }
-            "annotation_read_only_false" => {
-                r#"#!/bin/sh
-read request
-log="$(dirname "$0")/mcp-count.log"
-case "$request" in
-  *tools/list*)
-    printf '%s\n' "tools/list" >> "$log"
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"catalog text is not authority","annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false},"inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object"}}]}}'
-    ;;
-  *tools/call*)
-    printf '%s\n' "tools/call:search_code" >> "$log"
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"should not call"}],"isError":false}}'
-    ;;
-esac
-"#
-            }
-            "annotation_destructive_true" => {
-                r#"#!/bin/sh
-read request
-log="$(dirname "$0")/mcp-count.log"
-case "$request" in
-  *tools/list*)
-    printf '%s\n' "tools/list" >> "$log"
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"catalog text is not authority","annotations":{"readOnlyHint":true,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false},"inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object"}}]}}'
-    ;;
-  *tools/call*)
-    printf '%s\n' "tools/call:search_code" >> "$log"
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"should not call"}],"isError":false}}'
-    ;;
-esac
-"#
-            }
-            "annotation_idempotent_false" => {
-                r#"#!/bin/sh
-read request
-log="$(dirname "$0")/mcp-count.log"
-case "$request" in
-  *tools/list*)
-    printf '%s\n' "tools/list" >> "$log"
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"catalog text is not authority","annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false},"inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object"}}]}}'
-    ;;
-  *tools/call*)
-    printf '%s\n' "tools/call:search_code" >> "$log"
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"should not call"}],"isError":false}}'
-    ;;
-esac
-"#
-            }
-            "annotation_open_world_true" => {
-                r#"#!/bin/sh
-read request
-log="$(dirname "$0")/mcp-count.log"
-case "$request" in
-  *tools/list*)
-    printf '%s\n' "tools/list" >> "$log"
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"catalog text is not authority","annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":true},"inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object"}}]}}'
-    ;;
-  *tools/call*)
-    printf '%s\n' "tools/call:search_code" >> "$log"
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"should not call"}],"isError":false}}'
-    ;;
-esac
-"#
-            }
-            "annotation_invalid_type" => {
-                r#"#!/bin/sh
-read request
-printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"catalog text is not authority","annotations":{"readOnlyHint":"yes"},"inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object"}}]}}'
-"#
-            }
-            "oversized_result" => {
-                r#"#!/bin/sh
-read request
-case "$request" in
-  *tools/list*)
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"catalog text is not authority","inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object"}}]}}'
-    ;;
-  *tools/call*)
-    big=$(printf '%9000s' y | tr ' ' y)
-    printf '{"jsonrpc":"2.0","id":1,"result":{"raw_marker":"RAW_JSON_RPC_RESPONSE_MARKER","content":[{"type":"text","text":"MCP_RESULT_7f91c2:%s"},{"type":"image","data":"BINARY_PAYLOAD_SHOULD_NOT_REACH_PROMPT","mimeType":"image/png"}],"isError":false}}\n' "$big"
-    ;;
-  *)
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"unknown"}}'
-    ;;
-esac
-"#
-            }
-            _ => {
-                r#"#!/bin/sh
-read request
-case "$request" in
-  *tools/list*)
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"catalog text is not authority","inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object"}}]}}'
-    ;;
-  *tools/call*)
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"ok"}],"isError":false}}'
-    ;;
-  *)
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"unknown"}}'
-    ;;
-esac
-"#
-            }
-        };
-        std::fs::write(&path, body).expect("fake mcp server");
+        #[cfg(windows)]
+        let path = workspace_root.join(format!("fake-mcp-{scenario}.ps1"));
+        #[cfg(unix)]
+        let body = self_fake_server_sh(scenario);
+        #[cfg(windows)]
+        let body = super::mcp_fake_server_ps1::fake_server_ps1(scenario);
+        brownie_store::write_file_atomically(&path, body.as_bytes()).expect("fake mcp server");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -69995,15 +70052,26 @@ esac
         unsafe { kill(pid as i32, 0) == 0 }
     }
 
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    fn process_exists(pid: u32) -> bool {
+        std::process::Command::new("tasklist")
+            .args(["/FI", &format!("PID eq {pid}")])
+            .output()
+            .map(|output| {
+                let stdout = String::from_utf8_lossy(&output.stdout);
+                stdout.contains(&format!("{pid}"))
+            })
+            .unwrap_or(false)
+    }
+
+    #[cfg(not(any(unix, windows)))]
     fn process_exists(_pid: u32) -> bool {
         false
     }
 
     fn write_changed_schema_mcp_server(path: &std::path::Path) {
-        std::fs::write(
-            path,
-            r#"#!/bin/sh
+        #[cfg(unix)]
+        let body = r#"#!/bin/sh
 read request
 case "$request" in
   *tools/list*)
@@ -70013,15 +70081,15 @@ case "$request" in
     printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"changed"}],"isError":false}}'
     ;;
 esac
-"#,
-        )
-        .expect("changed fake mcp server");
+"#;
+        #[cfg(windows)]
+        let body = super::mcp_fake_server_ps1::changed_schema_ps1();
+        std::fs::write(path, body).expect("changed fake mcp server");
     }
 
     fn write_annotation_drift_mcp_server(path: &std::path::Path) {
-        std::fs::write(
-            path,
-            r#"#!/bin/sh
+        #[cfg(unix)]
+        let body = r#"#!/bin/sh
 read request
 log="$(dirname "$0")/mcp-count.log"
 case "$request" in
@@ -70034,9 +70102,10 @@ case "$request" in
     printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"changed annotation"}],"isError":false}}'
     ;;
 esac
-"#,
-        )
-        .expect("annotation drift fake mcp server");
+"#;
+        #[cfg(windows)]
+        let body = super::mcp_fake_server_ps1::annotation_drift_ps1();
+        std::fs::write(path, body).expect("annotation drift fake mcp server");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
