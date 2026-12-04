@@ -71,7 +71,7 @@
   Verification: run `node --test scripts/release-artifact-stateful-soak.test.mjs`, `pnpm --workspace-root guard:runtime-operational-evidence:test`, and the Release Workflow matrix.
   Materialization receipt: Git merged Create-to-Patch v1; TODO E-23d-release-artifact-stateful-soak; PR #830; merge commit 5de315291e099ab60efb11b7136bcf10396e931f; PR head 7f08df296b089546b363d2905ddaf65fc58f5d46; targets `scripts/release-artifact-stateful-soak.mjs@15a669a6701e70ae2356ac5f41333fcd58f9d2c0`, `scripts/release-artifact-stateful-soak.test.mjs@72e7204830cb2b750c68cbabc73e2d680e29591d`.
 
-- [ ] E-23e-release-evidence-roundtrip-collector: Patch only `scripts/release-runtime-operational-evidence.mjs` and `scripts/release-supply-chain-artifact-evidence.mjs`:
+- [x] E-23e-release-evidence-roundtrip-collector: Patch only `scripts/release-runtime-operational-evidence.mjs` and `scripts/release-supply-chain-artifact-evidence.mjs`:
   Route: implementation.
   Source TODO: 2026-10-06 external review: saved Runtime Operational Evidence is stale and does not bind downloaded artifact execution or soak results to the latest workflow run.
   Depends on: E-23d-release-artifact-stateful-soak.
