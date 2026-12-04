@@ -87,7 +87,7 @@
   Forbidden changes: do not accept build-tree execution as downloaded-artifact evidence, do not weaken existing provenance checks, and do not declare Product Ready.
   Verification: run `pnpm --workspace-root guard:supply-chain-artifact-evidence:test` and `pnpm --workspace-root guard:supply-chain-artifact-evidence`.
 
-- [ ] E-23e-release-evidence-runtime-guard: Patch only `scripts/guard-runtime-operational-evidence.mjs` and `scripts/guard-runtime-operational-evidence.test.mjs`:
+- [x] E-23e-release-evidence-runtime-guard: Patch only `scripts/guard-runtime-operational-evidence.mjs` and `scripts/guard-runtime-operational-evidence.test.mjs`:
   Route: implementation.
   Source TODO: E-23e-release-evidence-roundtrip-collector; PR #545 independent review P1.
   Depends on: E-23e-release-evidence-roundtrip-collector.
