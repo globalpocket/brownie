@@ -103,7 +103,7 @@
   Forbidden changes: do not run collectors before their executable inputs exist, do not upload unvalidated evidence, and do not require publication credentials.
   Verification: run `pnpm --workspace-root guard:supply-chain-artifact-evidence`, `pnpm --workspace-root guard:runtime-operational-evidence`, and the Release Workflow matrix.
 
-- [ ] E-23e-release-evidence-roundtrip-doc-sync: Patch only `docs/architecture/runtime-release-contract.json` and `docs/architecture/runtime-release-readiness-audit.json`:
+- [x] E-23e-release-evidence-roundtrip-doc-sync: Patch only `docs/architecture/runtime-release-contract.json` and `docs/architecture/runtime-release-readiness-audit.json`:
   Route: documentation.
   Source TODO: E-23e-release-evidence-roundtrip-collector.
   Depends on: E-23e-release-evidence-roundtrip-collector.
