@@ -95,7 +95,7 @@
   Forbidden changes: do not count help/version smoke as journey or soak, do not weaken existing lifecycle checks, and do not declare Product Ready.
   Verification: run `pnpm --workspace-root guard:runtime-operational-evidence:test` and `pnpm --workspace-root guard:runtime-operational-evidence`.
 
-- [ ] E-23e-release-evidence-workflow-wiring: Patch only `.github/workflows/release.yml`:
+- [x] E-23e-release-evidence-workflow-wiring: Patch only `.github/workflows/release.yml`:
   Route: implementation.
   Source TODO: E-23e-release-evidence-roundtrip-collector; PR #545 independent review P1.
   Depends on: E-23e-release-evidence-supply-chain-guard, E-23e-release-evidence-runtime-guard.
