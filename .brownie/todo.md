@@ -79,7 +79,7 @@
   Forbidden changes: do not invent run IDs or hashes, do not mark failed or absent platforms satisfied, and do not declare Product Ready without generated evidence.
   Verification: run `pnpm --workspace-root guard:supply-chain-artifact-evidence` and `pnpm --workspace-root guard:runtime-operational-evidence`.
 
-- [ ] E-23e-release-evidence-supply-chain-guard: Patch only `scripts/guard-supply-chain-artifact-evidence.mjs` and `scripts/guard-supply-chain-artifact-evidence.test.mjs`:
+- [x] E-23e-release-evidence-supply-chain-guard: Patch only `scripts/guard-supply-chain-artifact-evidence.mjs` and `scripts/guard-supply-chain-artifact-evidence.test.mjs`:
   Route: implementation.
   Source TODO: E-23e-release-evidence-roundtrip-collector; PR #545 independent review P1.
   Depends on: E-23e-release-evidence-roundtrip-collector.
