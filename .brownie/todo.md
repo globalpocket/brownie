@@ -62,7 +62,7 @@
   Forbidden changes: do not substitute help/version smoke for the journey, do not use source-tree binaries, do not access production credentials, and do not mark unavailable checks satisfied.
   Verification: run `node --test scripts/release-artifact-runtime-journey.test.mjs`, `pnpm --workspace-root guard:runtime-operational-evidence:test`, and the Release Workflow matrix.
 
-- [ ] E-23d-release-artifact-stateful-soak: Patch only `scripts/release-artifact-stateful-soak.mjs` and `scripts/release-artifact-stateful-soak.test.mjs`, then patch only `package.json` and `.github/workflows/release.yml` to invoke them:
+- [x] E-23d-release-artifact-stateful-soak: Patch only `scripts/release-artifact-stateful-soak.mjs` and `scripts/release-artifact-stateful-soak.test.mjs`, then patch only `package.json` and `.github/workflows/release.yml` to invoke them:
   Route: implementation.
   Source TODO: 2026-10-06 external review: stateful soak remains not_executed for the distributable artifact.
   Depends on: E-23c-release-artifact-runtime-journey.
