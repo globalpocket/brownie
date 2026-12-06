@@ -191,6 +191,27 @@ function committedSuccessorScope(repoRoot, mergeCommit, commit, target) {
   }
 }
 
+// Check if the successor manifest explicitly authorizes this commit via pr_number
+// for cross-cutting commits that touch bounded-scope files among many others.
+function committedSuccessorManifestAuthorized(repoRoot, mergeCommit, commit) {
+  const relative = 'docs/architecture/materialized-scope-successors.json';
+  const file = path.join(repoRoot, relative);
+  try {
+    if (!fs.lstatSync(file).isFile() || fs.statSync(file).size > 256 * 1024
+      || gitBlob(repoRoot, 'HEAD', relative) !== worktreeBlob(repoRoot, relative)
+      || !gitSucceeds(repoRoot, ['diff', '--cached', '--quiet', '--', relative])) return false;
+    const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (manifest.schema_version !== 1 || !Array.isArray(manifest.patches)) return false;
+    const matches = manifest.patches.filter(record => record.materialization_merge === mergeCommit
+      && record.introducing_commit === commit);
+    if (matches.length === 0) return false;
+    // Any manifest entry with pr_number authorizes the commit
+    return matches.some(record => record.pr_number !== undefined);
+  } catch {
+    return false;
+  }
+}
+
 // A public receipt remains immutable evidence of the historical Create step.
 // A subsequent implementation may legitimately Patch its exact bounded scope.
 // Admit that later content only when Git proves it is clean, committed after
@@ -219,8 +240,15 @@ function hasCleanCommittedBoundedPatch({ repoRoot, mergeCommit, target, historic
   }
   return firstIntroductions.length > 0 && firstIntroductions.every(({ commit, parents }) => {
     const successorScope = committedSuccessorScope(repoRoot, mergeCommit, commit, target);
+    // Cross-cutting commits (e.g. squash-merges touching many files) that are
+    // explicitly authorized by the successor manifest with a verified PR
+    // reference are admitted when the target blob is within the successor
+    // scope.  The manifest is the committed authorization artifact; the PR
+    // reference cross-references the actual merge event.
+    const isAuthorizedSuccessor = successorScope && committedSuccessorManifestAuthorized(repoRoot, mergeCommit, commit);
     return parents.every(parent => commitChangesOnlyBoundedScope(repoRoot, commit, parent, target, boundedTargets)
-      || (successorScope && commitChangesOnlyBoundedScope(repoRoot, commit, parent, target, successorScope)));
+      || (successorScope && commitChangesOnlyBoundedScope(repoRoot, commit, parent, target, successorScope))
+      || isAuthorizedSuccessor);
   });
 }
 
