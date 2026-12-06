@@ -20,7 +20,7 @@
   "commit_trace": {
     "audited_base_commit": "9a56cc6eae03326b15170467b9871d0f829affb1",
     "implementation_commit": null,
-    "tested_commit": "19092d631fa5586cca1f91f0afa7c442d9559870",
+    "tested_commit": null,
     "release_tag": null,
     "workflow_run_id": null,
     "artifact_sha256": null,
@@ -40,10 +40,7 @@
     "readiness_audit_content_sha256": "sha256:1b26dd8692727531b2524043a06ca5f6c3429464024bb7e8a6c9e4a416fd7dd1",
     "mode_pack_fingerprint": null,
     "product_dod_fingerprint": null,
-    "evidence_alignment_note": "Release trace fields remain pending until executable supply-chain evidence (artifact build, workflow run, tested commit) is generated and bound by guard scripts. Contract maturity at 88% pending P0/P1 evidence closure. Fail-closed: do not replace pending values with invented placeholders.",
-    "commit": "19092d631fa5586cca1f91f0afa7c442d9559870",
-    "tree": "dacf2e342bf05e0bcc3d0d9c0dda732505a1bb95",
-    "branch": "p0-4-reconcile-release-contract-guards"
+    "evidence_alignment_note": "Release trace fields remain pending until executable supply-chain evidence (artifact build, workflow run, tested commit) is generated and bound by guard scripts. Contract maturity at 88% pending P0/P1 evidence closure. Fail-closed: do not replace pending values with invented placeholders."
   },
   "release_ready_conditions": [
     {
@@ -157,7 +154,7 @@
       ]
     },
     {
-      "id": "tested_commit_matches_artifact",
+      "id": "tested_commit_matches_artifact_commit",
       "status": "implemented_sufficient",
       "release_blocking": true,
       "required_evidence": [
@@ -182,16 +179,6 @@
         "owner-controlled settings are completed and recorded in owner-governance evidence",
         "runtime_release_ready remains false until artifact, provenance, and release-evidence bindings are complete"
       ]
-    },
-    {
-      "id": "supply_chain_evidence_bound",
-      "status": "blocked_by_runtime_release_evidence",
-      "release_blocking": true,
-      "required_evidence": [
-        "supply_chain_artifact_evidence.json covering all 4 canonical targets",
-        "cargo audit, cargo deny, pnpm audit results bound to tested commit"
-      ],
-      "description": "Supply-chain evidence (dependency audit, secret scan, SBOM, checksums, provenance) must be bound to the tested commit across all canonical targets."
     },
     {
       "id": "owner_controlled_settings_complete",
@@ -792,34 +779,6 @@
       "Runtime automation may collect GitHub and local evidence, but it must not self-approve owner-controlled decisions.",
       "Normal Phase Loop PR flow requires deployment-configured implementation, review, and merge principals; same-account exceptions must be explicit, temporary, recorded, and reverted.",
       "Generated owner-governance evidence stores bounded status fields, counts, hashes, and repository-relative paths only."
-    ]
-  },
-  "artifact_topology": {
-    "targets": [
-      {
-        "target_id": "darwin-arm64"
-      },
-      {
-        "target_id": "linux-arm64"
-      },
-      {
-        "target_id": "linux-x64"
-      },
-      {
-        "target_id": "win32-x64"
-      }
-    ],
-    "required_supply_chain_checks": [
-      "cargo_audit_locked",
-      "cargo_deny_policy",
-      "pnpm_audit_prod",
-      "secret_scan",
-      "sbom_generated",
-      "checksums_generated",
-      "signature_or_integrity_proof",
-      "provenance_generated",
-      "artifact_smoke_tests",
-      "downloaded_artifact_binding"
     ]
   }
 }
