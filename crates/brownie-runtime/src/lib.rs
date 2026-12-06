@@ -2805,7 +2805,7 @@ fn handle_task_run(id: Value, params: Option<Value>) -> JsonRpcResponse<Value> {
                 break;
             }
             if followup_write_missing
-                && task_goal_enforces_workspace_read_budget_before_write(&running.goal)
+                && task_enforces_workspace_read_budget_before_write(&running)
                 && workspace_read_completed_count(&followup_events) >= 2
             {
                 break;
@@ -3389,12 +3389,13 @@ fn should_run_second_pass_for_events(events: &[LedgerEvent], goal: &str) -> bool
             .any(is_recoverable_invalid_workspace_patch_proposal_for_followup)
 }
 
-fn task_goal_enforces_workspace_read_budget_before_write(goal: &str) -> bool {
-    // Marker-string branching removed: typed configuration via TaskExecutionConstraints
-    // replaces goal-text markers. The budget is enforced by structured constraints,
-    // not by parsing goal text for Brownie-specific markers.
-    let _ = goal; // Parameter retained for API compatibility
-    false
+/// Returns true when the task has an explicit typed `max_workspace_reads` constraint,
+/// meaning the read budget must be enforced before allowing workspace writes.
+fn task_enforces_workspace_read_budget_before_write(record: &TaskRecord) -> bool {
+    record
+        .execution_constraints
+        .as_ref()
+        .is_some_and(|c| c.max_workspace_reads.is_some())
 }
 
 fn workspace_read_completed_count(events: &[LedgerEvent]) -> usize {
@@ -65303,9 +65304,9 @@ content-length: {}
         std::env::set_var("BROWNIE_TEST_LLM_API_KEY", "test-key");
         std::env::set_var("BROWNIE_LLM_ALLOW_PROVIDER_ACCESS", "true");
 
-        let goal = "# Brownie Phase Loop Effective Prompt\n\n## BDK Execution Packet\n\n- state: `verify_or_repair`\n- read_batch_policy: request at most one `workspace.read` per tool intent and at most two total `workspace.read` requests before requesting workspace.write or a narrower follow-up TODO.\n\n## Selected TODO\n\n- [ ] E-08: Close supply-chain evidence fail-closed gaps:\n  Add coverage proving missing tools, scan command failures, and network errors cannot be treated as successful release evidence.\n";
+        let goal = "Close supply-chain evidence fail-closed gaps by reading and analyzing release scripts.";
         let start = parse_line(&format!(
-            r#"{{"jsonrpc":"2.0","id":2,"method":"task.start","params":{{"goal":{},"mode_id":"implementer"}}}}"#,
+            r#"{{"jsonrpc":"2.0","id":2,"method":"task.start","params":{{"goal":{},"mode_id":"implementer","execution_constraints":{{"read_paths":["scripts/release-gate.mjs","scripts/guard-supply-chain-artifact-evidence.mjs","scripts/guard-dependency-security-license-audit.mjs"],"max_workspace_reads":2,"requires_workspace_write_proposal":true}}}}}}"#,
             serde_json::to_string(goal).expect("goal json")
         ))
         .result
@@ -65337,11 +65338,11 @@ content-length: {}
         let result = run.result.expect("run result");
         assert_eq!(result["status"], "Failed");
         assert_eq!(result["agent_loop"]["final_state"], "Failed");
-        // The mock server exhausts its 2 responses when the enforcement path
-        // triggers on the 3rd LLM call, causing LlmRequestFailed. This is
-        // expected behavior: budget enforcement correctly stops the loop, and
-        // the provider failure is a side effect of mock exhaustion.
-        assert!(result.get("llm_provider_failure").is_some());
+        // With typed execution constraints, budget enforcement cleanly breaks
+        // the loop at iteration 3 (before any 3rd LLM call), so no provider
+        // failure occurs. The task fails because no valid workspace.write
+        // proposal was produced within the read budget.
+        assert!(result.get("llm_provider_failure").is_none());
         assert!(result["agent_loop"]["completion_summary"]
             .as_str()
             .unwrap()
