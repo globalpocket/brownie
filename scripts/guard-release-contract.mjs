@@ -374,15 +374,13 @@ async function main() {
   }
 
   // Verify release gate commands are available
-  const gateCommands = requiredReleaseGateCommands();
-  for (const command of gateCommands) {
-    const result = spawnSync(command.cmd, command.args, {
+  for (const command of requiredReleaseGateCommands) {
+    const result = spawnSync(command.command, command.args, {
       cwd: repoRoot,
       encoding: 'utf8',
-      shell: true,
     });
     if (result.status !== 0) {
-      console.error(`[error] Release gate command failed: ${command.cmd} ${command.args.join(' ')}`);
+      console.error(`[error] Release gate command failed: ${command.command} ${command.args.join(' ')}`);
       process.exit(1);
     }
   }
