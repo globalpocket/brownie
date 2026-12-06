@@ -15,6 +15,13 @@ const collectorCommands = [
   'guard:runtime-operational-evidence'
 ];
 
+const canonicalTargets = [
+  'darwin-arm64',
+  'linux-arm64',
+  'linux-x64',
+  'win32-x64'
+].sort();
+
 function requireMatch(text, expression, message, errors) {
   if (!expression.test(text)) errors.push(message);
 }
@@ -58,6 +65,12 @@ export function validateReleaseWorkflowArtifactTopology(workflow) {
 
   if (targetSet(build) !== targetSet(roundtrip) || targetSet(build).length === 0) {
     errors.push('artifact-roundtrip matrix targets must exactly match build-and-evidence matrix targets.');
+  }
+
+  const buildTargets = targetSet(build).split(',').filter(Boolean).sort();
+  const canonicalSet = canonicalTargets.join(',');
+  if (buildTargets.join(',') !== canonicalSet) {
+    errors.push(`release workflow matrix must cover exactly the canonical targets: ${canonicalTargets.join(', ')}. Found: ${buildTargets.join(', ') || '(none)'}`);
   }
   requireMatch(roundtrip, /^    needs: build-and-evidence$/m, 'artifact-roundtrip must depend on build-and-evidence.', errors);
   requireMatch(

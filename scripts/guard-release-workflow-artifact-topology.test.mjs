@@ -63,7 +63,7 @@ function writeDownloadedArtifactFixture(repoRoot, target) {
 }
 
 test('release workflow artifact topology guard accepts the checked-in workflow', () => {
-  assert.deepEqual(runReleaseWorkflowArtifactTopologyGuard().targetSet, ['darwin-arm64', 'linux-x64', 'win32-x64']);
+  assert.deepEqual(runReleaseWorkflowArtifactTopologyGuard().targetSet, ['darwin-arm64', 'linux-arm64', 'linux-x64', 'win32-x64']);
 });
 
 test('release workflow artifact topology guard rejects an unscoped collector job before CI', () => {
