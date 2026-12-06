@@ -19,6 +19,13 @@ const releaseTargets = [
     runtimeName: 'brownie-runtime'
   },
   {
+    id: 'linux-arm64',
+    archiveName: 'brownie-linux-arm64.tar.gz',
+    archiveType: 'tar',
+    binaryName: 'brownie',
+    runtimeName: 'brownie-runtime'
+  },
+  {
     id: 'darwin-arm64',
     archiveName: 'brownie-darwin-arm64.tar.gz',
     archiveType: 'tar',
