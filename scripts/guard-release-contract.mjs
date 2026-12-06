@@ -386,9 +386,8 @@ async function main() {
   }
 
   console.log(`[ok] ${contractPath} validation passed${strictMode ? ' (strict mode)' : ''}`);
-  process.exit(0);
 }
 
-if (import.meta.url === pathToFileURL(__filename).href) {
+if (import.meta.url === pathToFileURL(__filename).href && process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename)) {
   await main();
 }
