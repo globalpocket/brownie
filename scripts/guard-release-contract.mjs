@@ -71,6 +71,10 @@ function sha256(text) {
   return `sha256:${crypto.createHash('sha256').update(text, 'utf8').digest('hex')}`;
 }
 
+export function computeReadinessAuditContentSha256(auditText) {
+  return sha256(auditText);
+}
+
 function computeGitCommitTrace(repoRoot = defaultRepoRoot) {
   const get = (args) => {
     const result = spawnSync('git', args, { cwd: repoRoot, encoding: 'utf8' });
