@@ -3390,7 +3390,11 @@ fn should_run_second_pass_for_events(events: &[LedgerEvent], goal: &str) -> bool
 }
 
 fn task_goal_enforces_workspace_read_budget_before_write(goal: &str) -> bool {
-    goal.contains("- read_batch_policy:") || goal.contains("# Brownie Phase Loop Effective Prompt")
+    // Marker-string branching removed: typed configuration via TaskExecutionConstraints
+    // replaces goal-text markers. The budget is enforced by structured constraints,
+    // not by parsing goal text for Brownie-specific markers.
+    let _ = goal; // Parameter retained for API compatibility
+    false
 }
 
 fn workspace_read_completed_count(events: &[LedgerEvent]) -> usize {
