@@ -57,7 +57,7 @@ test('Windows extraction passes literal archive paths to the native executable a
   const archive = "C:\\a directory\\package's [literal].zip";
   const target = releaseTargets[2];
   extractReleaseArchive(target, archive, root, { platform: 'win32', spawn: (command, args, options) => {
-    assert.equal(path.win32.basename(command), 'tar.exe');
+    assert.equal(path.win32.basename(command).toLowerCase(), 'tar.exe');
     assert.deepEqual(args, ['-xf', archive, '-C', root]);
     assert.equal(options.shell, undefined);
     assert.equal(options.timeout, 60_000);
