@@ -5997,9 +5997,7 @@ mod mcp_approval_lock_tests {
         std::fs::write(temp.path().join(".brownie/todo.md"), selected_todo).expect("todo");
         let mut record = test_task_record();
         record.run_id = "run_read_budget_exhausted".to_string();
-        record.goal = format!(
-            "## Selected TODO\n\n{selected_todo}"
-        );
+        record.goal = format!("## Selected TODO\n\n{selected_todo}");
         for path in [
             "docs/architecture/final-product-ready-judgment.md",
             "docs/architecture/runtime-release-contract.json",
@@ -6030,9 +6028,7 @@ mod mcp_approval_lock_tests {
         std::fs::write(temp.path().join(".brownie/todo.md"), selected_todo).expect("todo");
         let mut record = test_task_record();
         record.run_id = "run_read_budget_exhausted_e14a_leaf".to_string();
-        record.goal = format!(
-            "## Selected TODO\n\n{selected_todo}"
-        );
+        record.goal = format!("## Selected TODO\n\n{selected_todo}");
         for path in [
             "docs/architecture/final-product-ready-judgment.md",
             ".brownie/release-evidence/runtime-operational-evidence.json",
@@ -6063,9 +6059,7 @@ mod mcp_approval_lock_tests {
         std::fs::write(temp.path().join(".brownie/todo.md"), selected_todo).expect("todo");
         let mut record = test_task_record();
         record.run_id = "run_read_budget_exhausted_patch_only_file".to_string();
-        record.goal = format!(
-            "## Selected TODO\n\n{selected_todo}"
-        );
+        record.goal = format!("## Selected TODO\n\n{selected_todo}");
         for path in [
             "docs/architecture/runtime-release-contract.json",
             "docs/architecture/runtime-release-contract.json",

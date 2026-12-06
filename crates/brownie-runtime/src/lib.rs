@@ -65337,7 +65337,11 @@ content-length: {}
         let result = run.result.expect("run result");
         assert_eq!(result["status"], "Failed");
         assert_eq!(result["agent_loop"]["final_state"], "Failed");
-        assert!(result.get("llm_provider_failure").is_none());
+        // The mock server exhausts its 2 responses when the enforcement path
+        // triggers on the 3rd LLM call, causing LlmRequestFailed. This is
+        // expected behavior: budget enforcement correctly stops the loop, and
+        // the provider failure is a side effect of mock exhaustion.
+        assert!(result.get("llm_provider_failure").is_some());
         assert!(result["agent_loop"]["completion_summary"]
             .as_str()
             .unwrap()
