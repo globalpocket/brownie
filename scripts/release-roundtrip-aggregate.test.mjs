@@ -8,7 +8,7 @@ const subject = {
   workflow_run_id: '42',
   workflow_run_attempt: '2',
 };
-const targets = ['linux-x64', 'darwin-arm64', 'win32-x64'];
+const targets = ['linux-x64', 'linux-arm64', 'darwin-arm64', 'win32-x64'];
 const artifactBytes = target => ({
   package: Buffer.from(`${target} package`),
   cli: Buffer.from(`${target} CLI`),

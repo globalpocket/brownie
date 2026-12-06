@@ -191,7 +191,7 @@ function validateDependencyAudit(evidence) {
   return { valid: true };
 }
 
-const requiredReleasePlatforms = ['linux-x64', 'darwin-arm64', 'win32-x64'];
+const requiredReleasePlatforms = ['linux-x64', 'linux-arm64', 'darwin-arm64', 'win32-x64'];
 const requiredArtifactSmokeE2eStepIds = [
   'base_mode_pack_load',
   'minimal_task_run',
