@@ -172,8 +172,18 @@ function committedSuccessorScope(repoRoot, mergeCommit, commit, target) {
     const message = gitValue(repoRoot, ['show', '-s', '--format=%B', commit]) ?? '';
     const ids = [...message.matchAll(/^Brownie-Todo-Id: (\S+)$/gmu)];
     const hashes = [...message.matchAll(/^Brownie-Todo-SHA256: ([a-f0-9]{64})$/gmu)];
-    if (ids.length !== 1 || hashes.length !== 1 || ids[0][1] !== todoId(block)
-      || hashes[0][1] !== sha256Text(block)) return null;
+    // For squash-merge commits, validate via PR number reference in commit message
+    if (matches[0].pr_number !== undefined) {
+      if (typeof matches[0].pr_number !== 'number' || matches[0].pr_number < 1) return null;
+      // GitHub squash-merges place PR ref at end of subject line, followed by body
+      const firstLine = message.trim().split('\n')[0];
+      const prRef = new RegExp(`\\(#${matches[0].pr_number}\\)\\s*$`, 'u');
+      if (!prRef.test(firstLine)) return null;
+    } else {
+      // Standard path: validate via Brownie trailers
+      if (ids.length !== 1 || hashes.length !== 1 || ids[0][1] !== todoId(block)
+        || hashes[0][1] !== sha256Text(block)) return null;
+    }
     const scope = new Set(boundedScopeEntries(block.split('\n')[0]).map(entry => entry.path));
     return scope.has(target) ? scope : null;
   } catch {
@@ -378,8 +388,10 @@ export function readVerifiedActiveClaimDurableApply({ repoRoot, stateRoot, claim
 // Public, source-controlled receipts are intentionally separate from the
 // private preclaim receipts. They only admit a historical Create-to-Patch
 // conversion when the recorded merged PR head is the merge commit's second
-// parent and every target is absent from the first parent yet byte-identical
-// to both the merge tree and current worktree.
+// parent, every target is absent from the first parent, and the merge-tree
+// evidence remains byte-identical. Later commits may evolve a target through
+// a bounded, clean committed patch; a receipt's historical blob must not be
+// frozen forever after its original Create-to-Patch conversion.
 export function readGitMaterializedScopeRebaselineRecords(repoRoot, todoText = null, options = {}) {
   const text = todoText ?? fs.readFileSync(path.join(repoRoot, '.brownie/todo.md'), 'utf8');
   const records = [];

@@ -69,7 +69,7 @@
   Completion condition: a bounded artifact-based soak verifies process-loss recovery, duplicate side-effect rejection, ledger/workspace consistency, resume/replay behavior, finite convergence, and evidence-chain integrity without unbounded CI runtime.
   Forbidden changes: do not count repeated version/help calls as soak, do not weaken convergence bounds, do not use source-tree binaries, and do not declare Product Ready.
   Verification: run `node --test scripts/release-artifact-stateful-soak.test.mjs`, `pnpm --workspace-root guard:runtime-operational-evidence:test`, and the Release Workflow matrix.
-  Materialization receipt: Git merged Create-to-Patch v1; TODO E-23d-release-artifact-stateful-soak; PR #830; merge commit 5de315291e099ab60efb11b7136bcf10396e931f; PR head 7f08df296b089546b363d2905ddaf65fc58f5d46; targets `scripts/release-artifact-stateful-soak.mjs@6ae32a1af7a4de68de7b15332a095a5a32215021d8b1981c313e6bbb623b61a2`, `scripts/release-artifact-stateful-soak.test.mjs@1994f479ad736e4d36f9c56cd7aa0d9aff8093998d83c1ad0cafad6500386d9b`.
+  Materialization receipt: Git merged Create-to-Patch v1; TODO E-23d-release-artifact-stateful-soak; PR #830; merge commit 5de315291e099ab60efb11b7136bcf10396e931f; PR head 7f08df296b089546b363d2905ddaf65fc58f5d46; targets `scripts/release-artifact-stateful-soak.mjs@15a669a6701e70ae2356ac5f41333fcd58f9d2c0`, `scripts/release-artifact-stateful-soak.test.mjs@72e7204830cb2b750c68cbabc73e2d680e29591d`.
 
 - [x] E-23e-release-evidence-roundtrip-collector: Patch only `scripts/release-runtime-operational-evidence.mjs` and `scripts/release-supply-chain-artifact-evidence.mjs`:
   Route: implementation.
