@@ -623,6 +623,26 @@
     "Keep owner-approved integrity authority evidence current, or replace it with stronger artifact signing.",
     "Arrange independent human reviews for Release workflow, permission model, Ledger Contract, Mode Pack trust boundary, signing/provenance, and Release Ready判定ロジック."
   ],
+  "artifact_topology": {
+    "targets": [
+      { "target_id": "darwin-arm64" },
+      { "target_id": "linux-arm64" },
+      { "target_id": "linux-x64" },
+      { "target_id": "win32-x64" }
+    ],
+    "required_supply_chain_checks": [
+      "cargo_audit_locked",
+      "cargo_deny_policy",
+      "pnpm_audit_prod",
+      "secret_scan",
+      "sbom_generated",
+      "checksums_generated",
+      "signature_or_integrity_proof",
+      "provenance_generated",
+      "artifact_smoke_tests",
+      "downloaded_artifact_binding"
+    ]
+  },
   "forbidden_success_claims": [
     "Do not set runtime_release_ready=true while any release_ready_condition is not satisfied.",
     "Do not treat missing artifacts, missing scans, missing SBOM, missing checksum, missing signature/integrity proof, missing provenance, missing tested_commit, or missing workflow run as success.",
