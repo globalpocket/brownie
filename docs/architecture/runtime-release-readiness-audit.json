@@ -271,7 +271,7 @@
       "scripts/guard-runtime-release-readiness.mjs",
       "scripts/rrp3-process-loss-recovery-e2e.mjs"
     ],
-    "tracked_fingerprint": "sha256:26683e5194c32fa6ada90280de7d2ce38a0ab1afa7732204c3bc67356e2e525f",
+    "tracked_fingerprint": "sha256:303c6f94526eb5c38f4a3ca744200514fa9a2eaf4ca39a83cd05340520eea2e0",
     "status": "implemented_sufficient"
   },
   "owner_decisions": [
