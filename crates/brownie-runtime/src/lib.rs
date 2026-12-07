@@ -192,7 +192,7 @@ use brownie_protocol::{
     RunInspectParams, RunInspectParentJoinReadinessSummary, RunInspectResult, RunInspectSummary,
     RuntimeActionName, RuntimeConfigGetResult, RuntimeDeadline, RuntimeDiagnostic,
     RuntimeDiagnosticsResult, RuntimeState, RuntimeStatus, TaskCancelParams, TaskCancelResult,
-    TaskExecutionConstraints, TaskGetParams, TaskInspectParams, TaskInspectResult, TaskListBounds,
+    TaskGetParams, TaskInspectParams, TaskInspectResult, TaskListBounds,
     TaskListHeadlessRouteCandidate, TaskListParams, TaskListProgressBlockedSet,
     TaskListProgressNextActionSet, TaskListProgressOverview, TaskListProgressStageCount,
     TaskListResult, TaskProgressGraphEdge, TaskProgressGraphNode, TaskRecord,
@@ -3472,6 +3472,7 @@ fn task_goal_requires_workspace_write_proposal(goal: &str) -> bool {
 #[cfg(test)]
 mod workspace_edit_completion_gate_tests {
     use super::*;
+    use brownie_protocol::TaskExecutionConstraints;
 
     #[test]
     fn tool_intent_denied_read_budget_is_recoverable_for_followup() {
@@ -16264,7 +16265,7 @@ mod tests {
     use crate::json_privacy_assertions::JsonForbiddenLiteral;
     use crate::proposal_apply::preview_privacy_tests::append_generated_patch_proposal;
     use brownie_context::MAX_LEDGER_CONTEXT_EVENTS;
-    use brownie_protocol::{TaskRecord, TaskStatus};
+    use brownie_protocol::{TaskExecutionConstraints, TaskRecord, TaskStatus};
     use std::sync::{Mutex, MutexGuard};
 
     use super::agentmodes_test_support::{
