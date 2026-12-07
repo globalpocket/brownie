@@ -16265,7 +16265,7 @@ mod tests {
     use crate::json_privacy_assertions::JsonForbiddenLiteral;
     use crate::proposal_apply::preview_privacy_tests::append_generated_patch_proposal;
     use brownie_context::MAX_LEDGER_CONTEXT_EVENTS;
-    use brownie_protocol::{TaskExecutionConstraints, TaskRecord, TaskStatus};
+    use brownie_protocol::{TaskRecord, TaskStatus};
     use std::sync::{Mutex, MutexGuard};
 
     use super::agentmodes_test_support::{
