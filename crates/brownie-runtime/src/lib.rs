@@ -192,7 +192,7 @@ use brownie_protocol::{
     RunInspectParams, RunInspectParentJoinReadinessSummary, RunInspectResult, RunInspectSummary,
     RuntimeActionName, RuntimeConfigGetResult, RuntimeDeadline, RuntimeDiagnostic,
     RuntimeDiagnosticsResult, RuntimeState, RuntimeStatus, TaskCancelParams, TaskCancelResult,
-    TaskGetParams, TaskInspectParams, TaskInspectResult, TaskListBounds,
+    TaskExecutionConstraints, TaskGetParams, TaskInspectParams, TaskInspectResult, TaskListBounds,
     TaskListHeadlessRouteCandidate, TaskListParams, TaskListProgressBlockedSet,
     TaskListProgressNextActionSet, TaskListProgressOverview, TaskListProgressStageCount,
     TaskListResult, TaskProgressGraphEdge, TaskProgressGraphNode, TaskRecord,
@@ -2805,8 +2805,7 @@ fn handle_task_run(id: Value, params: Option<Value>) -> JsonRpcResponse<Value> {
                 break;
             }
             if followup_write_missing
-                && task_enforces_workspace_read_budget_before_write(&running)
-                && workspace_read_completed_count(&followup_events) >= 2
+                && task_read_budget_exhausted(&running, &followup_events)
             {
                 break;
             }
@@ -3389,13 +3388,22 @@ fn should_run_second_pass_for_events(events: &[LedgerEvent], goal: &str) -> bool
             .any(is_recoverable_invalid_workspace_patch_proposal_for_followup)
 }
 
-/// Returns true when the task has an explicit typed `max_workspace_reads` constraint,
-/// meaning the read budget must be enforced before allowing workspace writes.
-fn task_enforces_workspace_read_budget_before_write(record: &TaskRecord) -> bool {
+/// Returns the configured `max_workspace_reads` limit, if any.
+fn task_max_workspace_reads(record: &TaskRecord) -> Option<u32> {
     record
         .execution_constraints
         .as_ref()
-        .is_some_and(|c| c.max_workspace_reads.is_some())
+        .and_then(|c| c.max_workspace_reads)
+}
+
+/// Returns true when the task's read budget has been fully exhausted based on
+/// the number of completed reads in the ledger, using the actual configured limit.
+fn task_read_budget_exhausted(record: &TaskRecord, events: &[LedgerEvent]) -> bool {
+    let Some(limit) = task_max_workspace_reads(record) else {
+        return false;
+    };
+    let completed = workspace_read_completed_count(events) as u32;
+    completed >= limit
 }
 
 fn workspace_read_completed_count(events: &[LedgerEvent]) -> usize {
@@ -3482,6 +3490,160 @@ mod workspace_edit_completion_gate_tests {
 
         assert!(is_recoverable_workspace_read_denial_for_followup(&event));
         assert!(!is_valid_workspace_patch_proposal_event(&event));
+    }
+
+    #[test]
+    fn task_read_budget_exhausted_respects_configured_limit() {
+        // With max_workspace_reads = 3, budget is NOT exhausted after 2 reads
+        let record = TaskRecord {
+            execution_constraints: Some(TaskExecutionConstraints {
+                max_workspace_reads: Some(3),
+                ..TaskExecutionConstraints::default()
+            }),
+            task_id: "task_limit_3".to_string(),
+            run_id: "run1".to_string(),
+            goal: "test task".to_string(),
+            mode_id: None,
+            status: TaskStatus::Running,
+            parent_task_id: None,
+            parent_run_id: None,
+            source_candidate_id: None,
+            source_handoff_envelope_id: None,
+            source_handoff_envelope_fingerprint: None,
+            source_intent_summary: None,
+            recovery_cycle_provenance: None,
+            verification_recovery_provenance: None,
+            patch_apply_recovery_provenance: None,
+            verification_recovery_retry_provenance: None,
+            llm_provider_failure_retry_provenance: None,
+            product_continuation_provenance: None,
+            product_objective_continuation_provenance: None,
+            product_loop_stop_recovery_provenance: None,
+            headless_run_recovery_identity: None,
+            runtime_deadline: None,
+            created_at: "2026-10-09T00:00:00Z".to_string(),
+            updated_at: "2026-10-09T00:00:00Z".to_string(),
+        };
+        let events = vec![
+            LedgerEvent {
+                event_id: "read1".to_string(),
+                task_id: "task_limit_3".to_string(),
+                run_id: "run1".to_string(),
+                kind: LedgerEventKind::ToolExecutionCompleted,
+                timestamp: "2026-10-09T00:00:00Z".to_string(),
+                payload: Some(json!({
+                    "tool_id": WORKSPACE_READ_TOOL_ID,
+                    "outcome": "completed"
+                })),
+                payload_envelope: None,
+            },
+            LedgerEvent {
+                event_id: "read2".to_string(),
+                task_id: "task_limit_3".to_string(),
+                run_id: "run1".to_string(),
+                kind: LedgerEventKind::ToolExecutionCompleted,
+                timestamp: "2026-10-09T00:00:01Z".to_string(),
+                payload: Some(json!({
+                    "tool_id": WORKSPACE_READ_TOOL_ID,
+                    "outcome": "completed"
+                })),
+                payload_envelope: None,
+            },
+        ];
+        // 2 reads completed, limit is 3 → not exhausted
+        assert!(!task_read_budget_exhausted(&record, &events));
+
+        // 3 reads completed, limit is 3 → exhausted
+        let events_3 = vec![
+            events[0].clone(),
+            events[1].clone(),
+            LedgerEvent {
+                event_id: "read3".to_string(),
+                task_id: "task_limit_3".to_string(),
+                run_id: "run1".to_string(),
+                kind: LedgerEventKind::ToolExecutionCompleted,
+                timestamp: "2026-10-09T00:00:02Z".to_string(),
+                payload: Some(json!({
+                    "tool_id": WORKSPACE_READ_TOOL_ID,
+                    "outcome": "completed"
+                })),
+                payload_envelope: None,
+            },
+        ];
+        assert!(task_read_budget_exhausted(&record, &events_3));
+    }
+
+    #[test]
+    fn task_read_budget_exhausted_no_limit_never_exhausted() {
+        let record = TaskRecord {
+            execution_constraints: Some(TaskExecutionConstraints {
+                max_workspace_reads: None,
+                ..TaskExecutionConstraints::default()
+            }),
+            task_id: "task_no_limit".to_string(),
+            run_id: "run1".to_string(),
+            goal: "test task".to_string(),
+            mode_id: None,
+            status: TaskStatus::Running,
+            parent_task_id: None,
+            parent_run_id: None,
+            source_candidate_id: None,
+            source_handoff_envelope_id: None,
+            source_handoff_envelope_fingerprint: None,
+            source_intent_summary: None,
+            recovery_cycle_provenance: None,
+            verification_recovery_provenance: None,
+            patch_apply_recovery_provenance: None,
+            verification_recovery_retry_provenance: None,
+            llm_provider_failure_retry_provenance: None,
+            product_continuation_provenance: None,
+            product_objective_continuation_provenance: None,
+            product_loop_stop_recovery_provenance: None,
+            headless_run_recovery_identity: None,
+            runtime_deadline: None,
+            created_at: "2026-10-09T00:00:00Z".to_string(),
+            updated_at: "2026-10-09T00:00:00Z".to_string(),
+        };
+        let events = vec![
+            LedgerEvent {
+                event_id: "read1".to_string(),
+                task_id: "task_no_limit".to_string(),
+                run_id: "run1".to_string(),
+                kind: LedgerEventKind::ToolExecutionCompleted,
+                timestamp: "2026-10-09T00:00:00Z".to_string(),
+                payload: Some(json!({
+                    "tool_id": WORKSPACE_READ_TOOL_ID,
+                    "outcome": "completed"
+                })),
+                payload_envelope: None,
+            },
+            LedgerEvent {
+                event_id: "read2".to_string(),
+                task_id: "task_no_limit".to_string(),
+                run_id: "run1".to_string(),
+                kind: LedgerEventKind::ToolExecutionCompleted,
+                timestamp: "2026-10-09T00:00:01Z".to_string(),
+                payload: Some(json!({
+                    "tool_id": WORKSPACE_READ_TOOL_ID,
+                    "outcome": "completed"
+                })),
+                payload_envelope: None,
+            },
+            LedgerEvent {
+                event_id: "read3".to_string(),
+                task_id: "task_no_limit".to_string(),
+                run_id: "run1".to_string(),
+                kind: LedgerEventKind::ToolExecutionCompleted,
+                timestamp: "2026-10-09T00:00:02Z".to_string(),
+                payload: Some(json!({
+                    "tool_id": WORKSPACE_READ_TOOL_ID,
+                    "outcome": "completed"
+                })),
+                payload_envelope: None,
+            },
+        ];
+        // No limit configured → never exhausted
+        assert!(!task_read_budget_exhausted(&record, &events));
     }
 
     #[test]
