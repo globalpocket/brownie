@@ -53,6 +53,7 @@ if [ -n "$STATE_DIR" ]; then
   TODO_QUEUE_STATE_FILE="$TODO_CLAIM_DIR/todo-queue-state.json"
   TODO_BLOCKED_FILE="$TODO_CLAIM_DIR/blocked.jsonl"
   TODO_REPAIR_FEEDBACK_FILE="$TODO_CLAIM_DIR/repair-feedback.json"
+  TODO_REPAIR_RETRY_BUDGET_FILE="$TODO_CLAIM_DIR/repair-retry-budget.json"
   PROGRESS_STATE_FILE="$STATE_DIR/progress-state.json"
   BDK_TRAJECTORY_DIR="$STATE_DIR/trajectories"
   KNOWN_GOOD_DIR="$STATE_DIR/known-good-targets"
@@ -10585,6 +10586,91 @@ sys.exit(1)
 PY
 }
 
+get_repair_retry_budget_remaining() {
+  if [ ! -f "$TODO_REPAIR_RETRY_BUDGET_FILE" ]; then
+    echo "999"
+    return 0
+  fi
+  python3 - "$TODO_REPAIR_RETRY_BUDGET_FILE" "$TODO_CLAIM_FILE" <<'PY'
+import json
+import pathlib
+import sys
+
+budget_path = pathlib.Path(sys.argv[1])
+claim_path = pathlib.Path(sys.argv[2])
+
+try:
+    with open(budget_path, encoding="utf-8") as handle:
+        budget = json.load(handle)
+    with open(claim_path, encoding="utf-8") as handle:
+        claim = json.load(handle)
+except Exception:
+    print(999)
+    sys.exit(0)
+
+# Budget is scoped to claim_id. If claim changed, start fresh.
+budget_claim_id = budget.get("claim_id")
+current_claim_id = claim.get("claim_id")
+if budget_claim_id != current_claim_id:
+    print(999)
+    sys.exit(0)
+
+remaining = budget.get("remaining", 0)
+print(max(0, remaining))
+PY
+}
+
+decrement_repair_retry_budget() {
+  local tmp_budget="$TODO_REPAIR_RETRY_BUDGET_FILE.$$.$RANDOM.tmp"
+  python3 - "$tmp_budget" "$TODO_CLAIM_FILE" "$TODO_REPAIR_RETRY_BUDGET_FILE" "$(now_utc)" <<'PY'
+import json
+import pathlib
+import sys
+
+tmp_path = pathlib.Path(sys.argv[1])
+claim_path = pathlib.Path(sys.argv[2])
+budget_path = pathlib.Path(sys.argv[3])
+timestamp = sys.argv[4]
+
+try:
+    with open(claim_path, encoding="utf-8") as handle:
+        claim = json.load(handle)
+except Exception:
+    # Can't decrement without a claim, skip.
+    sys.exit(0)
+
+claim_id = claim.get("claim_id")
+selected_todo = str(claim.get("selected_todo") or "").splitlines()[0] if claim.get("selected_todo") else ""
+
+# Read current budget or start fresh.
+budget = {}
+try:
+    with open(budget_path, encoding="utf-8") as handle:
+        budget = json.load(handle)
+except Exception:
+    pass
+
+# Reset budget if claim changed, then decrement.
+# First initialization decrements to 9, so exactly 10 retries are allowed
+# (10 → 9, 9 → 8, …, 1 → 0, then the 11th attempt finds remaining=0).
+if budget.get("claim_id") != claim_id:
+    budget = {
+        "schema_version": 1,
+        "claim_id": claim_id,
+        "selected_todo": selected_todo,
+        "remaining": 9,
+        "created_at": timestamp,
+    }
+else:
+    budget["remaining"] = max(0, budget.get("remaining", 10) - 1)
+
+budget["last_decrement_at"] = timestamp
+
+tmp_path.write_text(json.dumps(budget, indent=2), encoding="utf-8")
+tmp_path.replace(budget_path)
+PY
+}
+
 write_runtime_terminal_repair_feedback() {
   local run_stamp="$1"
   local stdout_log="$2"
@@ -16647,6 +16733,7 @@ load_env() {
   TODO_QUEUE_STATE_FILE="$TODO_CLAIM_DIR/todo-queue-state.json"
   TODO_BLOCKED_FILE="$TODO_CLAIM_DIR/blocked.jsonl"
   TODO_REPAIR_FEEDBACK_FILE="$TODO_CLAIM_DIR/repair-feedback.json"
+  TODO_REPAIR_RETRY_BUDGET_FILE="$TODO_CLAIM_DIR/repair-retry-budget.json"
   PROGRESS_STATE_FILE="$STATE_DIR/progress-state.json"
   BDK_TRAJECTORY_DIR="$STATE_DIR/trajectories"
   KNOWN_GOOD_DIR="$STATE_DIR/known-good-targets"
@@ -16744,6 +16831,7 @@ bind_phase_loop_execution_context() {
   TODO_QUEUE_STATE_FILE="$TODO_CLAIM_DIR/todo-queue-state.json"
   TODO_BLOCKED_FILE="$TODO_CLAIM_DIR/blocked.jsonl"
   TODO_REPAIR_FEEDBACK_FILE="$TODO_CLAIM_DIR/repair-feedback.json"
+  TODO_REPAIR_RETRY_BUDGET_FILE="$TODO_CLAIM_DIR/repair-retry-budget.json"
   PROGRESS_STATE_FILE="$STATE_DIR/progress-state.json"
   BDK_TRAJECTORY_DIR="$STATE_DIR/trajectories"
   KNOWN_GOOD_DIR="$STATE_DIR/known-good-targets"
@@ -22990,6 +23078,18 @@ supervise() {
     fi
 
     PHASE_LOOP_PERMANENT_FAILURE_REASON=""
+    # Check persisted repair retry budget before dispatching another runtime
+    # attempt.  A restart with exhausted budget and an active claim must not
+    # execute the runtime once before the post-exit check fires.
+    if active_todo_claim_exists; then
+      local pre_dispatch_budget
+      pre_dispatch_budget="$(get_repair_retry_budget_remaining)"
+      if [ "$pre_dispatch_budget" -eq 0 ]; then
+        printf '%s repair_retry_budget_exhausted_pre_dispatch exit_code=76 budget_remaining=0\n' "$(now_utc)" >> "$SUPERVISOR_LOG"
+        write_status "blocked" "Repair retry budget exhausted for claim before dispatch." "" "76" "$CONSECUTIVE_FAILURES"
+        exit 76
+      fi
+    fi
     if run_brownie_once; then
       # `set +e` is intentional for durable cleanup, so a legacy branch may
       # ignore the common-writer return value.  Never let that turn a refused
@@ -23022,9 +23122,17 @@ supervise() {
         printf '%s owner_blockers_only observed; exiting supervisor\n' "$(now_utc)" >> "$SUPERVISOR_LOG"
         exit 0
       fi
-      if [ "$run_status" -eq 76 ] && active_todo_claim_exists && active_repair_feedback_matches_claim_and_run "$run_stamp"; then
+      if [ "$run_status" -eq 76 ] && active_todo_claim_exists && active_repair_feedback_matches_claim_and_run "$PHASE_LOOP_ACTIVE_RUN_STAMP"; then
+        local budget_remaining
+        budget_remaining="$(get_repair_retry_budget_remaining)"
+        if [ "$budget_remaining" -eq 0 ]; then
+          printf '%s repair_retry_budget_exhausted run_status=%s budget_remaining=0\n' "$(now_utc)" "$run_status" >> "$SUPERVISOR_LOG"
+          write_status "blocked" "Repair retry budget exhausted for claim after repeated terminal failures." "" "$run_status" "$CONSECUTIVE_FAILURES"
+          exit 76
+        fi
+        decrement_repair_retry_budget
         CONSECUTIVE_FAILURES=0
-        printf '%s repair_feedback_retry_scheduled run_status=%s run_stamp=%s\n' "$(now_utc)" "$run_status" "$run_stamp" >> "$SUPERVISOR_LOG"
+        printf '%s repair_feedback_retry_scheduled run_status=%s run_stamp=%s budget_remaining=%s\n' "$(now_utc)" "$run_status" "$PHASE_LOOP_ACTIVE_RUN_STAMP" "$budget_remaining" >> "$SUPERVISOR_LOG"
         interruptible_sleep "$PHASE_LOOP_INTERVAL_SECONDS" || true
         continue
       fi
