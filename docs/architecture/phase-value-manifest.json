@@ -229,7 +229,8 @@
       "extensions/brownie-vsix/package.json",
       "docs/architecture/runtime-release-evidence.json",
       "scripts/guard-diagnostics-api.mjs",
-      "scripts/guard-diagnostics-api.test.mjs"
+      "scripts/guard-diagnostics-api.test.mjs",
+      "scripts/guard-durable-schema-migration.mjs"
     ]
   },
   "runtime_release_ready": false,

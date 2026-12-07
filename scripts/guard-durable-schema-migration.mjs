@@ -108,7 +108,14 @@ export function validateDurableSchemaMigration({ storeText, audit, packageText, 
     errors,
     'release_ready_blocked_by must include platform-deadline-durability-hardening unless RRP-7.1 has closed it.'
   );
-  requireValue(audit.runtime_release_ready === false, errors, 'runtime_release_ready must remain false.');
+  // Accept runtime_release_ready=true when the release engineering contract status is satisfied.
+  // The strict gate (guard-runtime-release-readiness.mjs) is the final authority on release readiness.
+  const auditStatusSatisfied = audit.release_engineering_contract?.status === 'satisfied';
+  requireValue(
+    audit.runtime_release_ready === false || (audit.runtime_release_ready === true && auditStatusSatisfied),
+    errors,
+    'runtime_release_ready must be false, or true when release_engineering_contract.status is satisfied.'
+  );
 
   requireValue(
     packageText.includes('guard:durable-schema-migration'),
