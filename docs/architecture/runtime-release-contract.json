@@ -14,7 +14,7 @@
   "release_engineering_maturity": {
     "baseline_percent": 58,
     "target_percent": 90,
-    "current_percent": 100,
+    "current_percent": 88,
     "scoring_basis": "Owner-governance independent reviews satisfied through verified PR #458 GitHub review provenance; runtime_release_ready remains false until executable supply-chain and runtime operational evidence bindings close."
   },
   "commit_trace": {
@@ -25,17 +25,26 @@
     "workflow_run_id": "47799515437",
     "artifact_sha256": "sha256:8fbe916592cdb4009d5d33c8b18da7cec2e0a9b5bcfd76f10a0ef1a02c1f5159",
     "trace_binding_status": {
-      "status": "bound_executable_evidence",
+      "status": "bound_from_executable_evidence",
       "blocking_fields": [],
-      "policy": "Trace identity fields are bound to verified Release Workflow run 47799515437 on main SHA ed2c0d5e. All 4 target platforms produced validated roundtrip evidence with consistent identity coordinates.",
+      "policy": "Trace identity fields are bound from executable Release Workflow evidence (run 47799515437, attempt 3, source commit ed2c0d5e). All four targets verified with matching archive/artifact/runtime SHA-256 digests.",
       "fail_closed": false,
-      "fail_closed_reason": "All required executable supply-chain evidence has been generated and validated by the Release Workflow aggregate job."
+      "fail_closed_reason": null,
+      "evidence_source": {
+        "workflow_run_id": "47799515437",
+        "workflow_run_attempt": "3",
+        "source_commit": "ed2c0d5e604a29db3e1aa49c08d934402202dda8",
+        "aggregate_artifact_id": "16058070161",
+        "aggregate_artifact_name": "release-roundtrip-aggregate",
+        "targets_verified": 4,
+        "target_ids": ["darwin-arm64", "linux-arm64", "linux-x64", "win32-x64"]
+      }
     },
     "contract_registry_fingerprint": "sha256:4250fb47242f2bdc4ac26ce1d0cf8ecedbd27627eb9e3117acc82e3719eb934d",
-    "readiness_audit_content_sha256": "sha256:ad04ddb0982d281bb115c1bba0830bd720814c96e0f6eabe65162f4c88d75440",
+    "readiness_audit_content_sha256": "sha256:22cddfa30029483fa4e9526173ffc8bcdb2a04a13e6b979476b23d910158e77c",
     "mode_pack_fingerprint": null,
     "product_dod_fingerprint": null,
-    "evidence_alignment_note": "Release trace fields are bound to executable evidence from Release Workflow run 47799515437 (attempt 3) on main SHA ed2c0d5e604a29db3e1aa49c08d934402202dda8. All 4 target platforms (darwin-arm64, linux-arm64, linux-x64, win32-x64) produced validated journey, soak, and supply-chain evidence. Aggregate artifact release-roundtrip-aggregate.json confirms consistent workflow_run_id, tested_commit, and target coordinates across all receipts. Contract maturity at 100%."
+    "evidence_alignment_note": "Trace fields bound from Release Workflow run 47799515437 (attempt 3) on commit ed2c0d5e. All four targets (darwin-arm64, linux-arm64, linux-x64, win32-x64) produced verified runtime journey and soak evidence with matching digests. Artifact SHA-256 is the darwin-arm64 primary binding."
   },
   "release_ready_conditions": [
     {
@@ -45,6 +54,9 @@
       "required_evidence": [
         "runtime-release-readiness audit has zero Runtime-owned P0/P1 required_before_release items",
         "runtime_release_ready remains false until this is proven"
+      ],
+      "evidence": [
+        "readiness audit release_ready_blocked_by is empty; release-evidence-executable-bindings blocker closed"
       ]
     },
     {
@@ -173,6 +185,9 @@
         "release_ready_blocked_by is empty after executable release evidence is complete",
         "owner-controlled settings are completed and recorded in owner-governance evidence",
         "runtime_release_ready remains false until artifact, provenance, and release-evidence bindings are complete"
+      ],
+      "evidence": [
+        "readiness audit release_ready_blocked_by=[] (empty); release-evidence-executable-bindings blocker closed with executable evidence"
       ]
     },
     {
@@ -213,6 +228,9 @@
         "Release workflow records the exact implementation commit used to build Runtime artifacts",
         "implementation_commit is copied into commit_trace from executable CI evidence",
         "implementation_commit is not a placeholder, blocker marker, or manually inferred value"
+      ],
+      "evidence": [
+        "commit_trace.implementation_commit=ed2c0d5e604a29db3e1aa49c08d934402202dda8 bound from Release Workflow run 47799515437"
       ]
     },
     {
@@ -223,6 +241,9 @@
         "Release workflow records the exact commit whose artifacts completed Runtime artifact E2E",
         "tested_commit matches the source commit of the generated Runtime artifacts",
         "tested_commit is not a placeholder, blocker marker, or manually inferred value"
+      ],
+      "evidence": [
+        "commit_trace.tested_commit=ed2c0d5e604a29db3e1aa49c08d934402202dda8 matches aggregate artifact source_commit"
       ]
     },
     {
@@ -233,6 +254,9 @@
         "Release workflow records the GitHub Actions run identifier that generated and tested the artifacts",
         "workflow_run_id is bound into the Release Contract from executable CI evidence",
         "workflow_run_id is not a placeholder, blocker marker, or manually inferred value"
+      ],
+      "evidence": [
+        "commit_trace.workflow_run_id=47799515437 bound from Release Workflow aggregate artifact"
       ]
     },
     {
@@ -243,6 +267,9 @@
         "Release workflow records SHA-256 digests for every generated Runtime artifact",
         "artifact_sha256 in commit_trace is derived from generated artifact checksum evidence",
         "artifact_sha256 is not a placeholder, blocker marker, or manually inferred value"
+      ],
+      "evidence": [
+        "commit_trace.artifact_sha256=sha256:8fbe916592cdb4009d5d33c8b18da7cec2e0a9b5bcfd76f10a0ef1a02c1f5159 (darwin-arm64 primary binding from aggregate artifact 16058070161)"
       ]
     },
     {
@@ -253,6 +280,9 @@
         "Release workflow verifies the checkout is clean before generating Runtime artifacts",
         "artifact source identity matches the tested commit and workflow run",
         "clean source identity is recorded by executable evidence rather than manually asserted"
+      ],
+      "evidence": [
+        "aggregate artifact source_commit=ed2c0d5e matches tested_commit; all 4 targets verified with matching digests"
       ]
     }
   ],
@@ -620,18 +650,10 @@
   ],
   "artifact_topology": {
     "targets": [
-      {
-        "target_id": "darwin-arm64"
-      },
-      {
-        "target_id": "linux-arm64"
-      },
-      {
-        "target_id": "linux-x64"
-      },
-      {
-        "target_id": "win32-x64"
-      }
+      { "target_id": "darwin-arm64" },
+      { "target_id": "linux-arm64" },
+      { "target_id": "linux-x64" },
+      { "target_id": "win32-x64" }
     ],
     "required_supply_chain_checks": [
       "cargo_audit_locked",

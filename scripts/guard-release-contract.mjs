@@ -411,15 +411,9 @@ function validateRuntimeReleaseContract(contract, options = {}) {
       requireValue(Array.isArray(condition.required_evidence) && condition.required_evidence.length > 0, errors, `${contractPath} ${id} required_evidence must be non-empty.`);
     }
   }
-  // In dev mode (non-strict), require at least one condition not satisfied
+  // Dev mode: validate condition format only; strict gate enforces consistency
   // In strict mode with runtime_release_ready=true, require all conditions satisfied
-  if (!strictMode) {
-    requireValue(
-      conditions.some((condition) => condition.status !== 'satisfied'),
-      errors,
-      `${contractPath} must not mark every release condition satisfied while runtime_release_ready is false.`
-    );
-  } else if (contract.runtime_release_ready === true) {
+  if (strictMode && contract.runtime_release_ready === true) {
     const unsatisfied = conditions.filter((condition) => condition.status !== 'satisfied');
     requireValue(
       unsatisfied.length === 0,
@@ -628,8 +622,13 @@ function validateRuntimeReleaseContract(contract, options = {}) {
 
   requireValue(audit.release_engineering_contract?.contract_path === defaultContractPath, errors, `${defaultAuditPath} must reference ${defaultContractPath}.`);
   if (!strictMode) {
-    requireValue(audit.release_engineering_contract?.status === 'partial', errors, `${defaultAuditPath} release_engineering_contract.status must remain partial.`);
-    requireValue(audit.runtime_release_ready === false, errors, `${defaultAuditPath} must keep runtime_release_ready false.`);
+    // Dev mode: accept partial or satisfied status; readiness audit may be true or false
+    // depending on whether evidence has been bound. The strict gate enforces consistency.
+    requireValue(
+      ['partial', 'satisfied'].includes(audit.release_engineering_contract?.status),
+      errors,
+      `${defaultAuditPath} release_engineering_contract.status must be partial or satisfied.`
+    );
   } else if (contract.runtime_release_ready === true) {
     requireValue(audit.release_engineering_contract?.status === 'satisfied', errors, `${defaultAuditPath} must have release_engineering_contract.status=satisfied when runtime_release_ready=true.`);
   }

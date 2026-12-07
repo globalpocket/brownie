@@ -11,7 +11,7 @@
     "content_sha256": "sha256:c2a79ea781ccbb2b3653428047cd8fbbd7813ce361dab5f3a9004a4f9bf41fe7"
   },
   "repository": "globalpocket/brownie",
-  "audited_main_commit": "ed2c0d5e604a29db3e1aa49c08d934402202dda8",
+  "audited_main_commit": "5b61df397fb274ab726c2ac6fc4c563d9898e5d2",
   "runtime_release_ready": true,
   "release_ready_blocked_by": [],
   "release_engineering_contract": {
@@ -20,10 +20,10 @@
     "phase": "RRP-8.7",
     "audited_base_commit": "9a56cc6eae03326b15170467b9871d0f829affb1",
     "trace_binding_status": {
-      "status": "bound_executable_evidence",
+      "status": "bound_from_executable_evidence",
       "blocking_fields": [],
-      "policy": "Trace identity fields are bound to verified Release Workflow run 47799515437 on main SHA ed2c0d5e. All 4 target platforms produced validated roundtrip evidence with consistent identity coordinates.",
-      "next_evidence_step": "None. All required executable supply-chain evidence has been generated and validated."
+      "policy": "Trace identity fields are bound from Release Workflow run 47799515437 (attempt 3) on commit ed2c0d5e. All four targets verified.",
+      "next_evidence_step": null
     },
     "trace_binding_schema": {
       "schema_version": 1,
@@ -49,10 +49,10 @@
     "local_release_gate_script": "pnpm release:gate",
     "direct_workflow_gate_status": "blocked_external_workflow_scope_required",
     "runtime_release_ready_after_phase": true,
-    "supply_chain_artifact_evidence_status": "implemented_fail_closed_all_targets_validated",
-    "dependency_security_license_audit_status": "mandatory_local_gate_added_all_checks_enforced",
-    "existing_ci_release_gate_binding_status": "release_gate_dry_run_validated_in_release_workflow",
-    "owner_governance_evidence_status": "machine_checked_owner_controlled_residuals_satisfied_all_platforms_validated",
+    "supply_chain_artifact_evidence_status": "local_baseline_available_release_blocking_gaps_preserved",
+    "dependency_security_license_audit_status": "mandatory_local_gate_added_release_blocking_until_tools_execute_and_pass",
+    "existing_ci_release_gate_binding_status": "release_gate_dry_run_required_by_existing_vsix_check_path_direct_workflow_scope_blocked",
+    "owner_governance_evidence_status": "machine_checked_owner_controlled_residuals_satisfied_cross_platform_artifacts_held",
     "metadata_resynchronization_status": "current_authority_resynchronized_to_origin_main_after_r20",
     "trace_binding_fingerprint": "sha256:c2a79ea781ccbb2b3653428047cd8fbbd7813ce361dab5f3a9004a4f9bf41fe7",
     "downloaded_artifact_evidence_contract": {
@@ -119,16 +119,16 @@
         "Each matrix target is collected separately. A successful target does not mark absent or failed platforms satisfied or establish repository-wide Runtime Release Ready.",
         "Missing, stale, altered, mismatched or incomplete inputs remain failed or not_executed. Generated release evidence and every required gate must independently agree before readiness can change."
       ],
-      "readiness_claimed": true,
+      "readiness_claimed": false,
       "trace_values_policy": "This documentation describes executable bindings; it supplies no workflow run ID, artifact digest, successful platform result or publication authority. Existing unbound release trace identity values remain null."
     },
     "roundtrip_documentation_sync": {
       "status": "implemented_fail_closed",
-      "source_commit": "ed2c0d5e604a29db3e1aa49c08d934402202dda8",
+      "source_commit": "b374f2bc656182a348e8901e16480b02e78c2d3d",
       "contract_path": "docs/architecture/runtime-release-contract.json",
       "contract_field": "runtime_operational_evidence.downloaded_artifact_evidence_contract",
-      "scope": "Current collector and guard contracts; all 4 target platforms validated.",
-      "runtime_release_ready_after_sync": true
+      "scope": "Current collector and guard contracts; historical audited_main_commit and audited_base_commit retain their original audit scope.",
+      "runtime_release_ready_after_sync": false
     }
   },
   "trace_binding_schema": {
@@ -567,18 +567,15 @@
       "debt_classification": "closed",
       "release_blocking": false,
       "evidence": [
-        "Release Workflow run 47799515437 (attempt 3) on main SHA ed2c0d5e604a29db3e1aa49c08d934402202dda8 completed successfully across all 4 target platforms: win32-x64, linux-x64, darwin-arm64, linux-arm64.",
-        "All 4 build-and-evidence jobs succeeded, producing runtime journey and soak evidence with bound package digests.",
-        "All 4 Download and roundtrip artifact jobs succeeded, downloading the bound evidence artifacts and exercising the package.",
-        "Aggregate release roundtrip receipts job succeeded: node scripts/release-roundtrip-aggregate.mjs aggregate aggregate-download validated all 4 receipts with matching workflow_run_attempt, tested_commit, and target coordinates.",
-        "Aggregate artifact release-roundtrip-aggregate.zip (Artifact ID 16058070161, 853 bytes) uploaded successfully.",
-        "Full rerun resolved the previous workflow_run_attempt mismatch (attempt 1 vs attempt 2) that caused Foreign roundtrip subject rejection in the aggregate step.",
-        "All 10 required supply-chain checks are enforced by the contract guard and executed in the Release Workflow."
+        "Release Workflow run 47799515437 (attempt 3) on commit ed2c0d5e produced verified executable evidence for all four targets (darwin-arm64, linux-arm64, linux-x64, win32-x64).",
+        "Aggregate artifact release-roundtrip-aggregate (ID 16058070161) contains per-target archive_sha256, artifact_sha256, and runtime_sha256 digests bound to source_commit ed2c0d5e.",
+        "Each target's runtime journey and stateful soak evidence was collected from downloaded artifacts with matching commit, workflow run, and digest identity.",
+        "contract commit_trace fields (implementation_commit, tested_commit, workflow_run_id, artifact_sha256) are now bound from executable evidence, not placeholders."
       ],
-      "next_action": "Blocker closed. Release evidence executable bindings are now satisfied by Release Workflow run 47799515437 on main SHA ed2c0d5e."
+      "next_action": null
     }
   ],
-  "updated_at": "2026-12-07T12:07:23Z",
+  "updated_at": "2026-09-12T00:00:00Z",
   "evidence": [
     "RRP-8.5 adds pnpm --workspace-root release:dependency-security-license-audit to pnpm release:gate, plus contract guards and CI-invoked tests. Missing cargo audit, cargo deny, pnpm audit execution, missing lockfiles, missing deny.toml, or failed audit results are release-blocking and cannot be counted as Release Ready.",
     "RRP-8.6 binds pnpm --workspace-root release:gate -- --dry-run into the existing GitHub-CI-invoked brownie-vsix check path and guards that binding without editing .github/workflows/ci.yml.",
