@@ -146,6 +146,26 @@ function validContract(overrides = {}) {
         'oss_license_publish_posture'
       ]
     },
+    artifact_topology: {
+      targets: [
+        { target_id: 'darwin-arm64' },
+        { target_id: 'linux-arm64' },
+        { target_id: 'linux-x64' },
+        { target_id: 'win32-x64' }
+      ],
+      required_supply_chain_checks: [
+        'cargo_audit_locked',
+        'cargo_deny_policy',
+        'pnpm_audit_prod',
+        'secret_scan',
+        'sbom_generated',
+        'checksums_generated',
+        'signature_or_integrity_proof',
+        'provenance_generated',
+        'artifact_smoke_tests',
+        'downloaded_artifact_binding'
+      ]
+    },
     ...overrides
   };
 }
@@ -253,13 +273,15 @@ test('hermetic Rust test workspace copies source while excluding local state and
 });
 
 function validAudit(overrides = {}) {
+  const { release_engineering_contract: recOverride, ...rest } = overrides;
   return {
     runtime_release_ready: false,
     release_engineering_contract: {
       contract_path: 'docs/architecture/runtime-release-contract.json',
-      status: 'partial'
+      status: 'partial',
+      ...recOverride
     },
-    ...overrides
+    ...rest
   };
 }
 
@@ -700,4 +722,167 @@ test('every Runtime condition binds trace evidence for artifact claims and indep
   const errors=f.validate();
   for(const key of ['implementation_commit','tested_commit','workflow_run_id','artifact_sha256'])assert(errors.some(error=>error.includes('commit_trace.'+key)),id+' '+status+' '+key);
  }
+});
+
+// P0-4: strict mode paired positive/negative tests
+test('strict mode accepts runtime_release_ready=true when all conditions satisfied',t=>{
+ const f=runtimeOnlyTraceFixture(t);
+ // Set all conditions to satisfied for strict mode
+ f.contract.release_ready_conditions=f.contract.release_ready_conditions.map(entry=>({...entry,status:'satisfied'}));
+ f.contract.runtime_release_ready=true;
+ // Update audit to reflect satisfied status
+ const audit=validAudit({release_engineering_contract:{status:'satisfied'}});
+ const auditText=JSON.stringify(audit,null,2);
+ const auditContentSha256='sha256:'+crypto.createHash('sha256').update(auditText).digest('hex');
+ // Update contract to reference the new audit hash
+ f.contract.commit_trace.readiness_audit_content_sha256=auditContentSha256;
+ f.writeJson(f.contractFile,f.contract);
+ 
+ const result=runReleaseContractGuard({
+  repoRoot:f.scratch,
+  audit:audit,
+  auditText:auditText,
+  packageJson:validPackageJson,
+  vsixPackageJson:validVsixPackageJson,
+  releaseGateText:'cargo pnpm',
+  strictMode:true
+ });
+ assert.deepEqual(result.errors,[]);
+});
+
+test('strict mode rejects runtime_release_ready=true when conditions not satisfied',t=>{
+ const f=executableTraceFixture(t);
+ // Keep conditions as missing_evidence but set ready=true
+ f.contract.runtime_release_ready=true;
+ // Update audit hash to match contract
+ const audit=validAudit({release_engineering_contract:{status:'partial'}});
+ const auditText=JSON.stringify(audit,null,2);
+ const auditContentSha256='sha256:'+crypto.createHash('sha256').update(auditText).digest('hex');
+ f.contract.commit_trace.readiness_audit_content_sha256=auditContentSha256;
+ f.writeJson(f.contractFile,f.contract);
+ 
+ const result=runReleaseContractGuard({
+  repoRoot:f.scratch,
+  audit:audit,
+  auditText:auditText,
+  packageJson:validPackageJson,
+  vsixPackageJson:validVsixPackageJson,
+  releaseGateText:'cargo pnpm',
+  strictMode:true
+ });
+ assert(result.errors.some(error=>error.includes('requires all release conditions satisfied')));
+});
+
+test('strict mode rejects runtime_release_ready=true when audit not satisfied',t=>{
+ const f=runtimeOnlyTraceFixture(t);
+ f.contract.release_ready_conditions=f.contract.release_ready_conditions.map(entry=>({...entry,status:'satisfied'}));
+ f.contract.runtime_release_ready=true;
+ // Use audit with unsatisfied status
+ const audit=validAudit({release_engineering_contract:{status:'pending'}});
+ const auditText=JSON.stringify(audit,null,2);
+ const auditContentSha256='sha256:'+crypto.createHash('sha256').update(auditText).digest('hex');
+ f.contract.commit_trace.readiness_audit_content_sha256=auditContentSha256;
+ f.writeJson(f.contractFile,f.contract);
+ 
+ const result=runReleaseContractGuard({
+  repoRoot:f.scratch,
+  audit:audit,
+  auditText:auditText,
+  packageJson:validPackageJson,
+  vsixPackageJson:validVsixPackageJson,
+  releaseGateText:'cargo pnpm',
+  strictMode:true
+ });
+ assert(result.errors.some(error=>error.includes('audit.release_engineering_contract.status=satisfied')));
+});
+
+test('dev mode rejects runtime_release_ready=true even with all conditions satisfied',t=>{
+ const f=runtimeOnlyTraceFixture(t);
+ f.contract.release_ready_conditions=f.contract.release_ready_conditions.map(entry=>({...entry,status:'satisfied'}));
+ f.contract.runtime_release_ready=true;
+ // Update audit hash to match contract
+ const audit=validAudit({release_engineering_contract:{status:'satisfied'}});
+ const auditText=JSON.stringify(audit,null,2);
+ const auditContentSha256='sha256:'+crypto.createHash('sha256').update(auditText).digest('hex');
+ f.contract.commit_trace.readiness_audit_content_sha256=auditContentSha256;
+ f.writeJson(f.contractFile,f.contract);
+ 
+ const result=runReleaseContractGuard({
+  repoRoot:f.scratch,
+  audit:audit,
+  auditText:auditText,
+  packageJson:validPackageJson,
+  vsixPackageJson:validVsixPackageJson,
+  releaseGateText:'cargo pnpm',
+  strictMode:false
+ });
+ assert(result.errors.some(error=>error.includes('must keep runtime_release_ready false')));
+});
+
+test('dev mode requires runtime_release_ready=false and unsatisfied conditions',t=>{
+ const f=executableTraceFixture(t);
+ // Default fixture has runtime_release_ready=false and unsatisfied conditions
+ // Ensure audit hash matches
+ const audit=validAudit();
+ const auditText=JSON.stringify(audit,null,2);
+ const auditContentSha256='sha256:'+crypto.createHash('sha256').update(auditText).digest('hex');
+ f.contract.commit_trace.readiness_audit_content_sha256=auditContentSha256;
+ f.writeJson(f.contractFile,f.contract);
+ 
+ const result=runReleaseContractGuard({
+  repoRoot:f.scratch,
+  audit:audit,
+  auditText:auditText,
+  packageJson:validPackageJson,
+  vsixPackageJson:validVsixPackageJson,
+  releaseGateText:'cargo pnpm',
+  strictMode:false
+ });
+ assert.deepEqual(result.errors,[]);
+});
+
+test('strict mode validates artifact topology with canonical targets',t=>{
+ const f=executableTraceFixture(t);
+ // Remove a required target from topology
+ f.contract.artifact_topology.targets=f.contract.artifact_topology.targets.slice(0,3);
+ // Update audit hash to match contract
+ const audit=validAudit();
+ const auditText=JSON.stringify(audit,null,2);
+ const auditContentSha256='sha256:'+crypto.createHash('sha256').update(auditText).digest('hex');
+ f.contract.commit_trace.readiness_audit_content_sha256=auditContentSha256;
+ f.writeJson(f.contractFile,f.contract);
+ 
+ const result=runReleaseContractGuard({
+  repoRoot:f.scratch,
+  audit:audit,
+  auditText:auditText,
+  packageJson:validPackageJson,
+  vsixPackageJson:validVsixPackageJson,
+  releaseGateText:'cargo pnpm',
+  strictMode:true
+ });
+ assert(result.errors.some(error=>error.includes('artifact_topology.targets must contain exactly')));
+});
+
+test('strict mode rejects artifact_topology with non-canonical target',t=>{
+ const f=executableTraceFixture(t);
+ // Add a non-canonical target
+ f.contract.artifact_topology.targets.push({target_id:'freebsd-x64'});
+ // Update audit hash to match contract
+ const audit=validAudit();
+ const auditText=JSON.stringify(audit,null,2);
+ const auditContentSha256='sha256:'+crypto.createHash('sha256').update(auditText).digest('hex');
+ f.contract.commit_trace.readiness_audit_content_sha256=auditContentSha256;
+ f.writeJson(f.contractFile,f.contract);
+ 
+ const result=runReleaseContractGuard({
+  repoRoot:f.scratch,
+  audit:audit,
+  auditText:auditText,
+  packageJson:validPackageJson,
+  vsixPackageJson:validVsixPackageJson,
+  releaseGateText:'cargo pnpm',
+  strictMode:true
+ });
+ assert(result.errors.some(error=>error.includes('contains non-canonical target')));
 });

@@ -308,19 +308,90 @@ function validateExecutableTraceBinding(repoRoot, contract, errors, contractPath
   }
 }
 
+function validateArtifactTopology(topology, errors, contractPath) {
+  requireValue(
+    topology && typeof topology === 'object',
+    errors,
+    `${contractPath} artifact_topology must be an object.`
+  );
+  if (!topology) {
+    return;
+  }
+
+  const canonicalTargets = ['darwin-arm64', 'linux-arm64', 'linux-x64', 'win32-x64'];
+  const targetIds = Array.isArray(topology.targets)
+    ? topology.targets.map((target) => target?.target_id)
+    : [];
+
+  requireValue(
+    Array.isArray(topology.targets) && topology.targets.length === canonicalTargets.length,
+    errors,
+    `${contractPath} artifact_topology.targets must contain exactly ${canonicalTargets.length} targets.`
+  );
+
+  for (const targetId of canonicalTargets) {
+    requireValue(
+      targetIds.includes(targetId),
+      errors,
+      `${contractPath} artifact_topology.targets must include ${targetId}.`
+    );
+  }
+
+  for (const targetId of targetIds) {
+    requireValue(
+      canonicalTargets.includes(targetId),
+      errors,
+      `${contractPath} artifact_topology.targets contains non-canonical target ${targetId}.`
+    );
+  }
+
+  requireValue(
+    Array.isArray(topology.required_supply_chain_checks) &&
+      topology.required_supply_chain_checks.length > 0,
+    errors,
+    `${contractPath} artifact_topology.required_supply_chain_checks must be non-empty.`
+  );
+}
+
 function validateRuntimeReleaseContract(contract, options = {}) {
   const contractPath = options.contractPath ?? defaultContractPath;
   const packageJson = options.packageJson ?? {};
   const vsixPackageJson = options.vsixPackageJson ?? {};
   const audit = options.audit ?? {};
   const readinessAuditContentSha256 = options.readinessAuditContentSha256 ?? null;
+  const strictMode = options.strictMode ?? false;
   const errors = [];
 
   requireValue(Number.isInteger(contract.schema_version) && contract.schema_version > 0, errors, `${contractPath} schema_version must be a positive integer.`);
   requireValue(contract.contract_id === 'runtime-release-engineering-contract-v1', errors, `${contractPath} contract_id must identify the Runtime release engineering contract.`);
   requireValue(contract.owner === 'runtime', errors, `${contractPath} owner must be runtime.`);
   requireValue(contract.phase === 'RRP-8.7', errors, `${contractPath} phase must be RRP-8.7.`);
-  requireValue(contract.runtime_release_ready === false, errors, `${contractPath} must keep runtime_release_ready false until all release evidence exists.`);
+
+  // Split dev format-check from strict ship gate:
+  // - strictMode=false (dev): require runtime_release_ready === false
+  // - strictMode=true (ship gate): accept boolean but enforce consistency with audit
+  if (!strictMode) {
+    requireValue(
+      contract.runtime_release_ready === false,
+      errors,
+      `${contractPath} must keep runtime_release_ready false until all release evidence exists.`
+    );
+  } else {
+    requireValue(
+      typeof contract.runtime_release_ready === 'boolean',
+      errors,
+      `${contractPath} runtime_release_ready must be a boolean.`
+    );
+
+    // When strict mode and runtime_release_ready=true, audit must be satisfied
+    if (contract.runtime_release_ready === true) {
+      requireValue(
+        audit.release_engineering_contract?.status === 'satisfied',
+        errors,
+        `${contractPath} runtime_release_ready=true requires audit.release_engineering_contract.status=satisfied.`
+      );
+    }
+  }
 
   validateCommitTrace(contract.commit_trace, errors, contractPath);
   requireValue(
@@ -340,11 +411,22 @@ function validateRuntimeReleaseContract(contract, options = {}) {
       requireValue(Array.isArray(condition.required_evidence) && condition.required_evidence.length > 0, errors, `${contractPath} ${id} required_evidence must be non-empty.`);
     }
   }
-  requireValue(
-    conditions.some((condition) => condition.status !== 'satisfied'),
-    errors,
-    `${contractPath} must not mark every release condition satisfied while runtime_release_ready is false.`
-  );
+  // In dev mode (non-strict), require at least one condition not satisfied
+  // In strict mode with runtime_release_ready=true, require all conditions satisfied
+  if (!strictMode) {
+    requireValue(
+      conditions.some((condition) => condition.status !== 'satisfied'),
+      errors,
+      `${contractPath} must not mark every release condition satisfied while runtime_release_ready is false.`
+    );
+  } else if (contract.runtime_release_ready === true) {
+    const unsatisfied = conditions.filter((condition) => condition.status !== 'satisfied');
+    requireValue(
+      unsatisfied.length === 0,
+      errors,
+      `${contractPath} runtime_release_ready=true requires all release conditions satisfied. Found ${unsatisfied.length} unsatisfied: ${unsatisfied.map((c) => c.id).join(', ')}.`
+    );
+  }
   const readinessReleaseBlockers = Array.isArray(audit.release_blockers) ? audit.release_blockers : [];
   const unresolvedBlockerCondition = conditionById.get('no_unresolved_release_blockers');
   if (readinessReleaseBlockers.length > 0 && unresolvedBlockerCondition) {
@@ -542,9 +624,15 @@ function validateRuntimeReleaseContract(contract, options = {}) {
     );
   }
 
+  validateArtifactTopology(contract.artifact_topology, errors, contractPath);
+
   requireValue(audit.release_engineering_contract?.contract_path === defaultContractPath, errors, `${defaultAuditPath} must reference ${defaultContractPath}.`);
-  requireValue(audit.release_engineering_contract?.status === 'partial', errors, `${defaultAuditPath} release_engineering_contract.status must remain partial.`);
-  requireValue(audit.runtime_release_ready === false, errors, `${defaultAuditPath} must keep runtime_release_ready false.`);
+  if (!strictMode) {
+    requireValue(audit.release_engineering_contract?.status === 'partial', errors, `${defaultAuditPath} release_engineering_contract.status must remain partial.`);
+    requireValue(audit.runtime_release_ready === false, errors, `${defaultAuditPath} must keep runtime_release_ready false.`);
+  } else if (contract.runtime_release_ready === true) {
+    requireValue(audit.release_engineering_contract?.status === 'satisfied', errors, `${defaultAuditPath} must have release_engineering_contract.status=satisfied when runtime_release_ready=true.`);
+  }
 
   return errors;
 }
@@ -553,6 +641,7 @@ export function runReleaseContractGuard(options = {}) {
   const repoRoot = options.repoRoot ?? defaultRepoRoot;
   const contractPath = options.contractPath ?? process.env.BROWNIE_RUNTIME_RELEASE_CONTRACT ?? defaultContractPath;
   const auditPath = options.auditPath ?? defaultAuditPath;
+  const strictMode = options.strictMode ?? false;
   const errors = [];
   const contract = options.contract ?? readJson(repoRoot, contractPath, errors);
   const audit = options.audit ?? readJson(repoRoot, auditPath, errors);
@@ -571,7 +660,8 @@ export function runReleaseContractGuard(options = {}) {
     packageJson,
     vsixPackageJson,
     audit,
-    readinessAuditContentSha256
+    readinessAuditContentSha256,
+    strictMode
   }));
   validateExecutableTraceBinding(repoRoot, contract, errors, contractPath);
   return { errors, contractPath };
@@ -584,8 +674,10 @@ function isMainModule() {
 if (isMainModule()) {
   const argv = process.argv.slice(2);
   const repoIndex = argv.indexOf('--repo');
+  const strictMode = argv.includes('--strict');
   const result = runReleaseContractGuard({
-    repoRoot: repoIndex >= 0 ? argv[repoIndex + 1] : undefined
+    repoRoot: repoIndex >= 0 ? argv[repoIndex + 1] : undefined,
+    strictMode
   });
   if (result.errors.length > 0) {
     console.error('Runtime release contract guard failed:');
@@ -594,5 +686,5 @@ if (isMainModule()) {
     }
     process.exit(1);
   }
-  console.log(`Runtime release contract guard passed for ${result.contractPath}.`);
+  console.log(`Runtime release contract guard passed for ${result.contractPath}${strictMode ? ' (strict mode)' : ''}.`);
 }
