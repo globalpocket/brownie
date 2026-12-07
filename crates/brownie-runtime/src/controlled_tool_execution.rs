@@ -5691,7 +5691,7 @@ mod mcp_approval_lock_tests {
     fn denied_read_returns_generic_replan_without_synthesizing_project_changes() {
         for (path, goal) in [
             ("notes.txt", "Update notes.txt with the requested correction."),
-            (".brownie/todo.md", "# Brownie Phase Loop Effective Prompt\n\n## Selected TODO\n\n- [ ] E-14a: Write the final Product Ready judgment input memo:\n  File: `docs/architecture/final-product-ready-judgment.md`.\n"),
+            (".brownie/todo.md", "## Selected TODO\n\n- [ ] E-14a: Write the final Product Ready judgment input memo:\n  File: `docs/architecture/final-product-ready-judgment.md`.\n"),
         ] {
             let temp = tempfile::tempdir().expect("fixture project");
             let store = BrownieStore::new(temp.path());
@@ -5997,9 +5997,7 @@ mod mcp_approval_lock_tests {
         std::fs::write(temp.path().join(".brownie/todo.md"), selected_todo).expect("todo");
         let mut record = test_task_record();
         record.run_id = "run_read_budget_exhausted".to_string();
-        record.goal = format!(
-            "# Brownie Phase Loop Effective Prompt\n\n## BDK Execution Packet\n\n- read_batch_policy: request at most one `workspace.read` per tool intent and at most two total `workspace.read` requests before requesting workspace.write or a narrower follow-up TODO.\n\n## Selected TODO\n\n{selected_todo}"
-        );
+        record.goal = format!("## Selected TODO\n\n{selected_todo}");
         for path in [
             "docs/architecture/final-product-ready-judgment.md",
             "docs/architecture/runtime-release-contract.json",
@@ -6030,9 +6028,7 @@ mod mcp_approval_lock_tests {
         std::fs::write(temp.path().join(".brownie/todo.md"), selected_todo).expect("todo");
         let mut record = test_task_record();
         record.run_id = "run_read_budget_exhausted_e14a_leaf".to_string();
-        record.goal = format!(
-            "# Brownie Phase Loop Effective Prompt\n\n## BDK Execution Packet\n\n- read_batch_policy: request at most one `workspace.read` per tool intent and at most two total `workspace.read` requests before requesting workspace.write or a narrower follow-up TODO.\n\n## Selected TODO\n\n{selected_todo}"
-        );
+        record.goal = format!("## Selected TODO\n\n{selected_todo}");
         for path in [
             "docs/architecture/final-product-ready-judgment.md",
             ".brownie/release-evidence/runtime-operational-evidence.json",
@@ -6063,9 +6059,7 @@ mod mcp_approval_lock_tests {
         std::fs::write(temp.path().join(".brownie/todo.md"), selected_todo).expect("todo");
         let mut record = test_task_record();
         record.run_id = "run_read_budget_exhausted_patch_only_file".to_string();
-        record.goal = format!(
-            "# Brownie Phase Loop Effective Prompt\n\n## BDK Execution Packet\n\n- read_batch_policy: request at most one `workspace.read` per tool intent and at most two total `workspace.read` requests before requesting workspace.write or a narrower follow-up TODO.\n\n## Selected TODO\n\n{selected_todo}"
-        );
+        record.goal = format!("## Selected TODO\n\n{selected_todo}");
         for path in [
             "docs/architecture/runtime-release-contract.json",
             "docs/architecture/runtime-release-contract.json",

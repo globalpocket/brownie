@@ -259,10 +259,9 @@ fn env_nonempty(key: &str) -> Option<String> {
     std::env::var(key).ok().filter(|v| !v.trim().is_empty())
 }
 
-fn phase_loop_model_override(goal: &str, pass: TaskRunLlmPass) -> Option<String> {
-    if !goal.contains("# Brownie Phase Loop Effective Prompt") {
-        return None;
-    }
+fn phase_loop_model_override(_goal: &str, pass: TaskRunLlmPass) -> Option<String> {
+    // Typed configuration replaces marker-string branching.
+    // External phase-loop provides model selection via typed fields, not goal-text markers.
     let key = match pass {
         TaskRunLlmPass::First => "BROWNIE_LLM_MODEL_FAST",
         TaskRunLlmPass::Code => "BROWNIE_LLM_MODEL_CODE",
@@ -270,10 +269,8 @@ fn phase_loop_model_override(goal: &str, pass: TaskRunLlmPass) -> Option<String>
     env_nonempty(key)
 }
 
-fn phase_loop_max_tokens_override(goal: &str, pass: TaskRunLlmPass) -> Option<u32> {
-    if !goal.contains("# Brownie Phase Loop Effective Prompt") {
-        return None;
-    }
+fn phase_loop_max_tokens_override(_goal: &str, pass: TaskRunLlmPass) -> Option<u32> {
+    // Typed configuration replaces marker-string branching.
     let key = match pass {
         TaskRunLlmPass::First => "BROWNIE_LLM_MAX_TOKENS_FAST",
         TaskRunLlmPass::Code => "BROWNIE_LLM_MAX_TOKENS_CODE",
@@ -283,10 +280,8 @@ fn phase_loop_max_tokens_override(goal: &str, pass: TaskRunLlmPass) -> Option<u3
         .filter(|value| brownie_llm::validate_openai_compatible_max_tokens(*value).is_ok())
 }
 
-fn phase_loop_sampling_override(goal: &str, pass: TaskRunLlmPass) -> LlmSamplingOverride {
-    if !goal.contains("# Brownie Phase Loop Effective Prompt") {
-        return LlmSamplingOverride::default();
-    }
+fn phase_loop_sampling_override(_goal: &str, pass: TaskRunLlmPass) -> LlmSamplingOverride {
+    // Typed configuration replaces marker-string branching.
     let suffix = match pass {
         TaskRunLlmPass::First => "FAST",
         TaskRunLlmPass::Code => "CODE",

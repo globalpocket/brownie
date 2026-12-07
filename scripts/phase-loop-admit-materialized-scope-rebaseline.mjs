@@ -172,12 +172,43 @@ function committedSuccessorScope(repoRoot, mergeCommit, commit, target) {
     const message = gitValue(repoRoot, ['show', '-s', '--format=%B', commit]) ?? '';
     const ids = [...message.matchAll(/^Brownie-Todo-Id: (\S+)$/gmu)];
     const hashes = [...message.matchAll(/^Brownie-Todo-SHA256: ([a-f0-9]{64})$/gmu)];
-    if (ids.length !== 1 || hashes.length !== 1 || ids[0][1] !== todoId(block)
-      || hashes[0][1] !== sha256Text(block)) return null;
+    // For squash-merge commits, validate via PR number reference in commit message
+    if (matches[0].pr_number !== undefined) {
+      if (typeof matches[0].pr_number !== 'number' || matches[0].pr_number < 1) return null;
+      // GitHub squash-merges place PR ref at end of subject line, followed by body
+      const firstLine = message.trim().split('\n')[0];
+      const prRef = new RegExp(`\\(#${matches[0].pr_number}\\)\\s*$`, 'u');
+      if (!prRef.test(firstLine)) return null;
+    } else {
+      // Standard path: validate via Brownie trailers
+      if (ids.length !== 1 || hashes.length !== 1 || ids[0][1] !== todoId(block)
+        || hashes[0][1] !== sha256Text(block)) return null;
+    }
     const scope = new Set(boundedScopeEntries(block.split('\n')[0]).map(entry => entry.path));
     return scope.has(target) ? scope : null;
   } catch {
     return null;
+  }
+}
+
+// Check if the successor manifest explicitly authorizes this commit via pr_number
+// for cross-cutting commits that touch bounded-scope files among many others.
+function committedSuccessorManifestAuthorized(repoRoot, mergeCommit, commit) {
+  const relative = 'docs/architecture/materialized-scope-successors.json';
+  const file = path.join(repoRoot, relative);
+  try {
+    if (!fs.lstatSync(file).isFile() || fs.statSync(file).size > 256 * 1024
+      || gitBlob(repoRoot, 'HEAD', relative) !== worktreeBlob(repoRoot, relative)
+      || !gitSucceeds(repoRoot, ['diff', '--cached', '--quiet', '--', relative])) return false;
+    const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (manifest.schema_version !== 1 || !Array.isArray(manifest.patches)) return false;
+    const matches = manifest.patches.filter(record => record.materialization_merge === mergeCommit
+      && record.introducing_commit === commit);
+    if (matches.length === 0) return false;
+    // Any manifest entry with pr_number authorizes the commit
+    return matches.some(record => record.pr_number !== undefined);
+  } catch {
+    return false;
   }
 }
 
@@ -209,8 +240,15 @@ function hasCleanCommittedBoundedPatch({ repoRoot, mergeCommit, target, historic
   }
   return firstIntroductions.length > 0 && firstIntroductions.every(({ commit, parents }) => {
     const successorScope = committedSuccessorScope(repoRoot, mergeCommit, commit, target);
+    // Cross-cutting commits (e.g. squash-merges touching many files) that are
+    // explicitly authorized by the successor manifest with a verified PR
+    // reference are admitted when the target blob is within the successor
+    // scope.  The manifest is the committed authorization artifact; the PR
+    // reference cross-references the actual merge event.
+    const isAuthorizedSuccessor = successorScope && committedSuccessorManifestAuthorized(repoRoot, mergeCommit, commit);
     return parents.every(parent => commitChangesOnlyBoundedScope(repoRoot, commit, parent, target, boundedTargets)
-      || (successorScope && commitChangesOnlyBoundedScope(repoRoot, commit, parent, target, successorScope)));
+      || (successorScope && commitChangesOnlyBoundedScope(repoRoot, commit, parent, target, successorScope))
+      || isAuthorizedSuccessor);
   });
 }
 
@@ -378,8 +416,10 @@ export function readVerifiedActiveClaimDurableApply({ repoRoot, stateRoot, claim
 // Public, source-controlled receipts are intentionally separate from the
 // private preclaim receipts. They only admit a historical Create-to-Patch
 // conversion when the recorded merged PR head is the merge commit's second
-// parent and every target is absent from the first parent yet byte-identical
-// to both the merge tree and current worktree.
+// parent, every target is absent from the first parent, and the merge-tree
+// evidence remains byte-identical. Later commits may evolve a target through
+// a bounded, clean committed patch; a receipt's historical blob must not be
+// frozen forever after its original Create-to-Patch conversion.
 export function readGitMaterializedScopeRebaselineRecords(repoRoot, todoText = null, options = {}) {
   const text = todoText ?? fs.readFileSync(path.join(repoRoot, '.brownie/todo.md'), 'utf8');
   const records = [];

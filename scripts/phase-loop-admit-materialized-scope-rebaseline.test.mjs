@@ -211,6 +211,76 @@ test('rejects a clean committed target Patch when its introducing commit expands
   );
 });
 
+test('admits a cross-cutting squash-merge commit authorized by successor manifest with verified PR reference', () => {
+  const { root, target, merge } = gitMergedMaterializationFixture();
+  const todoPath = path.join(root, '.brownie/todo.md');
+  execFileSync('git', ['add', '.brownie/todo.md'], { cwd: root });
+  execFileSync('git', ['commit', '-qm', 'publish public materialization receipt'], { cwd: root });
+
+  // Simulate a squash-merge commit that touches the bounded target among many files
+  fs.writeFileSync(path.join(root, target), 'export const journey = "cross-cutting-squash";\n');
+  fs.writeFileSync(path.join(root, 'unrelated-1.txt'), 'unrelated change 1\n');
+  fs.writeFileSync(path.join(root, 'unrelated-2.txt'), 'unrelated change 2\n');
+  fs.writeFileSync(path.join(root, 'unrelated-3.txt'), 'unrelated change 3\n');
+  execFileSync('git', ['add', target, 'unrelated-1.txt', 'unrelated-2.txt', 'unrelated-3.txt'], { cwd: root });
+  // Commit message ends with (#955) like a GitHub squash-merge
+  execFileSync('git', ['commit', '-qm', 'release infrastructure updates (#955)'], { cwd: root });
+  const introduction = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
+
+  // Record the successor manifest with pr_number for squash-merge authorization
+  const relative = 'docs/architecture/materialized-scope-successors.json';
+  const file = path.join(root, relative);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const block = `- [ ] E-fixture: Patch only \`${target}\`:\n  Route: implementation.\n  Verification: run \`node --test\`.`;
+  fs.writeFileSync(file, JSON.stringify({ schema_version: 1, patches: [{
+    materialization_merge: merge,
+    introducing_commit: introduction,
+    target,
+    pr_number: 955,
+    todo: block
+  }] }));
+  execFileSync('git', ['add', relative], { cwd: root });
+  execFileSync('git', ['commit', '-qm', 'record cross-cutting successor provenance'], { cwd: root });
+
+  // Should succeed: the successor manifest with pr_number authorizes the cross-cutting commit
+  assert.equal(readGitMaterializedScopeRebaselineRecords(root, fs.readFileSync(todoPath, 'utf8')).length, 1);
+});
+
+test('rejects a cross-cutting squash-merge commit without matching PR reference in subject line', () => {
+  const { root, target, merge } = gitMergedMaterializationFixture();
+  const todoPath = path.join(root, '.brownie/todo.md');
+  execFileSync('git', ['add', '.brownie/todo.md'], { cwd: root });
+  execFileSync('git', ['commit', '-qm', 'publish public materialization receipt'], { cwd: root });
+
+  // Simulate a squash-merge commit with wrong PR number
+  fs.writeFileSync(path.join(root, target), 'export const journey = "wrong-pr-ref";\n');
+  fs.writeFileSync(path.join(root, 'unrelated.txt'), 'unrelated change\n');
+  execFileSync('git', ['add', target, 'unrelated.txt'], { cwd: root });
+  execFileSync('git', ['commit', '-qm', 'release updates (#999)'], { cwd: root });
+  const introduction = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
+
+  // Record the successor manifest with pr_number 955, but commit has (#999)
+  const relative = 'docs/architecture/materialized-scope-successors.json';
+  const file = path.join(root, relative);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const block = `- [ ] E-fixture: Patch only \`${target}\`:\n  Route: implementation.\n  Verification: run \`node --test\`.`;
+  fs.writeFileSync(file, JSON.stringify({ schema_version: 1, patches: [{
+    materialization_merge: merge,
+    introducing_commit: introduction,
+    target,
+    pr_number: 955,
+    todo: block
+  }] }));
+  execFileSync('git', ['add', relative], { cwd: root });
+  execFileSync('git', ['commit', '-qm', 'record successor provenance'], { cwd: root });
+
+  // Should fail: PR reference mismatch
+  assert.throws(
+    () => readGitMaterializedScopeRebaselineRecords(root, fs.readFileSync(todoPath, 'utf8')),
+    /receipt target digest mismatch in current worktree/u
+  );
+});
+
 test('rejects a merge that hides an out-of-scope current-blob introduction behind a bounded parent-pair delta', () => {
   const { root, target } = gitMergedMaterializationFixture();
   const todoPath = path.join(root, '.brownie/todo.md');
