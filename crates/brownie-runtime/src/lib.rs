@@ -2804,9 +2804,7 @@ fn handle_task_run(id: Value, params: Option<Value>) -> JsonRpcResponse<Value> {
                 }
                 break;
             }
-            if followup_write_missing
-                && task_read_budget_exhausted(&running, &followup_events)
-            {
+            if followup_write_missing && task_read_budget_exhausted(&running, &followup_events) {
                 break;
             }
             // A permitted read is context acquisition, not a failed attempt to
