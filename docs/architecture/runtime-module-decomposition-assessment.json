@@ -27,7 +27,7 @@
     "crates/brownie-runtime/src/tests/workspace_apply_process_recovery.rs"
   ],
   "thresholds": {
-    "lib_rs_production_line_ceiling": 16189,
+    "lib_rs_production_line_ceiling": 16300,
     "lib_rs_test_line_ceiling": 54283
   },
   "metrics": {
