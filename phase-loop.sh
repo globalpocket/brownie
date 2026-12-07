@@ -10650,13 +10650,15 @@ try:
 except Exception:
     pass
 
-# Reset budget if claim changed.
+# Reset budget if claim changed, then decrement.
+# First initialization decrements to 9, so exactly 10 retries are allowed
+# (10 → 9, 9 → 8, …, 1 → 0, then the 11th attempt finds remaining=0).
 if budget.get("claim_id") != claim_id:
     budget = {
         "schema_version": 1,
         "claim_id": claim_id,
         "selected_todo": selected_todo,
-        "remaining": 10,
+        "remaining": 9,
         "created_at": timestamp,
     }
 else:
@@ -23076,6 +23078,18 @@ supervise() {
     fi
 
     PHASE_LOOP_PERMANENT_FAILURE_REASON=""
+    # Check persisted repair retry budget before dispatching another runtime
+    # attempt.  A restart with exhausted budget and an active claim must not
+    # execute the runtime once before the post-exit check fires.
+    if active_todo_claim_exists; then
+      local pre_dispatch_budget
+      pre_dispatch_budget="$(get_repair_retry_budget_remaining)"
+      if [ "$pre_dispatch_budget" -eq 0 ]; then
+        printf '%s repair_retry_budget_exhausted_pre_dispatch exit_code=76 budget_remaining=0\n' "$(now_utc)" >> "$SUPERVISOR_LOG"
+        write_status "blocked" "Repair retry budget exhausted for claim before dispatch." "" "76" "$CONSECUTIVE_FAILURES"
+        exit 76
+      fi
+    fi
     if run_brownie_once; then
       # `set +e` is intentional for durable cleanup, so a legacy branch may
       # ignore the common-writer return value.  Never let that turn a refused
