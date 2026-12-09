@@ -578,32 +578,6 @@ impl FakeLlm {
             && (prompt.contains("git.status: completed")
                 || prompt.contains("git.diff: completed")
                 || prompt.contains("untrusted_git_result_context"))
-            && prompt.contains("duplicate workspace.read")
-            && (request_signal.contains("release evidence") || request_signal.contains("todo.md"))
-        {
-            let intent = serde_json::json!({
-                "tool_requests": [{
-                    "tool_id": "workspace.write",
-                    "reason": "Decompose the blocked selected TODO in .brownie/todo.md instead of looping on duplicate reads.",
-                    "input": {
-                        "path": ".brownie/todo.md",
-                        "operation": "replace_file",
-                        "content": "- [ ] TODO-decomposition: Split the blocked selected TODO into one smaller implementable task or a concrete blocker with missing evidence/tool/owner decision.\n"
-                    }
-                }]
-            });
-            return LlmResponse {
-                content: format!(
-                    "Fake LLM duplicate-read TODO decomposition with {} messages.\n\n```brownie-tool-intent\n{}\n```",
-                    request.messages.len(),
-                    serde_json::to_string_pretty(&intent).expect("fake intent serializes")
-                ),
-            };
-        }
-        if prompt.contains("tool execution:")
-            && (prompt.contains("git.status: completed")
-                || prompt.contains("git.diff: completed")
-                || prompt.contains("untrusted_git_result_context"))
         {
             if prompt_text.contains("MP7_RESULT_91c7.rs")
                 || contains_any(
