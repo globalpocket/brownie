@@ -3440,13 +3440,6 @@ fn task_goal_requires_workspace_write_proposal(goal: &str) -> bool {
         "rewrite",
         "patch",
         "increment",
-        "release evidence",
-        "implementation commit",
-        "tested commit",
-        "audited base commit",
-        "workflow run id",
-        "artifact sha",
-        "artifact sha-256",
         "修正",
         "編集",
         "実装",
@@ -3732,6 +3725,25 @@ mod workspace_edit_completion_gate_tests {
     fn append_line_goal_requires_workspace_write_proposal() {
         assert!(task_goal_requires_workspace_write_proposal(
             "timestamp.txt に現在時刻の行を追記してください"
+        ));
+    }
+
+    #[test]
+    fn read_only_query_with_brownie_marker_strings_does_not_require_write() {
+        // Regression test for P0-1: Brownie-specific marker strings must not
+        // trigger write requirements. "What is the workflow run ID?" is a
+        // read-only query that should complete without write requests.
+        assert!(!task_goal_requires_workspace_write_proposal(
+            "What is the workflow run ID?"
+        ));
+        assert!(!task_goal_requires_workspace_write_proposal(
+            "Show me the release evidence for this build."
+        ));
+        assert!(!task_goal_requires_workspace_write_proposal(
+            "What is the artifact SHA-256 checksum?"
+        ));
+        assert!(!task_goal_requires_workspace_write_proposal(
+            "Report the build commit and validated commit."
         ));
     }
 }
