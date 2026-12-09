@@ -3743,7 +3743,7 @@ mod workspace_edit_completion_gate_tests {
             "What is the artifact SHA-256 checksum?"
         ));
         assert!(!task_goal_requires_workspace_write_proposal(
-            "Report the implementation commit and tested commit."
+            "Report the build commit and validated commit."
         ));
     }
 }
