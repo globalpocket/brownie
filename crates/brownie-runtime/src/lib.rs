@@ -3423,7 +3423,7 @@ fn workspace_read_completed_count(events: &[LedgerEvent]) -> usize {
 /// or "修正") does NOT force a write requirement. Callers that need an edit
 /// must pass `execution_constraints.requires_workspace_write_proposal: true`.
 fn task_requires_workspace_write_proposal(record: &TaskRecord) -> bool {
-    record.execution_constraints.as_ref().map_or(false, |constraints| {
+    record.execution_constraints.as_ref().is_some_and(|constraints| {
         constraints.requires_workspace_write_proposal
     })
 }
