@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { spawnSync } from 'node:child_process';
 
 import { runSupplyChainArtifactEvidenceGuard } from './guard-supply-chain-artifact-evidence.mjs';
 
@@ -85,7 +86,30 @@ function tempRepo() {
   fs.writeFileSync(path.join(repoRoot, '.brownie/release-evidence/artifact_smoke.json'), '{}\n');
   fs.writeFileSync(path.join(repoRoot, '.brownie/release-evidence/checksums.json'), '{}\n');
   fs.writeFileSync(path.join(repoRoot, '.brownie/release-evidence/signature_or_integrity_proof.json'), '{}\n');
+  // Initialize a real git repository with a known commit so that the guard's
+  // `git rev-parse HEAD` check can verify the source commit identity.
+  spawnSync('git', ['init', '-b', 'main'], { cwd: repoRoot, stdio: 'ignore' });
+  spawnSync('git', ['add', '.'], { cwd: repoRoot, stdio: 'ignore' });
+  spawnSync('git', ['commit', '-m', 'init', '--no-verify'], {
+    cwd: repoRoot,
+    stdio: 'ignore',
+    env: {
+      ...process.env,
+      GIT_AUTHOR_NAME: 'Brownie Test',
+      GIT_AUTHOR_EMAIL: 'test@example.com',
+      GIT_COMMITTER_NAME: 'Brownie Test',
+      GIT_COMMITTER_EMAIL: 'test@example.com'
+    }
+  });
   return repoRoot;
+}
+
+function headCommit(repoRoot) {
+  const result = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: repoRoot, encoding: 'utf8' });
+  if (result.error || result.status !== 0) {
+    throw new Error(`git rev-parse HEAD failed in ${repoRoot}: ${result.stderr}`);
+  }
+  return (result.stdout ?? '').trim();
 }
 
 function sha256File(filePath) {
@@ -98,8 +122,8 @@ function sha256Text(text) {
 
 function artifactWithProvenance(repoRoot, artifactPath, overrides = {}) {
   const sha256 = sha256File(path.join(repoRoot, artifactPath));
-  const sourceCommit = `sha256:${'a'.repeat(40)}`;
-  const sourceCommitSha = sourceCommit.slice('sha256:'.length);
+  const sourceCommitSha = headCommit(repoRoot);
+  const sourceCommit = `sha256:${sourceCommitSha}`;
   const sourceCleanTree = 'clean';
   const sourceIdentity = sha256Text(`${sourceCommit}:${sourceCleanTree}`);
   const binding = {
@@ -504,16 +528,19 @@ function validEvidence(repoRoot = tempRepo()) {
   };
 }
 
-function validate({ contract = validContract(), evidence, repoRoot = tempRepo(), evidencePath = 'evidence.json', repository,
-  workflowRunId = '123456', testedCommit = 'a'.repeat(40) } = {}) {
-  const resolvedEvidence = evidence ?? validEvidence(repoRoot);
+function validate({ contract = validContract(), evidence, repoRoot, evidencePath = 'evidence.json', repository,
+  workflowRunId = '123456', testedCommit } = {}) {
+  // When called with a fixture object (e.g. validate(fixture)), the fixture's
+  // repoRoot is used so that the guard verifies against the same checkout.
+  const resolvedRepoRoot = repoRoot ?? arguments[0]?.repoRoot ?? tempRepo();
+  const resolvedEvidence = evidence ?? validEvidence(resolvedRepoRoot);
   return runSupplyChainArtifactEvidenceGuard({
-    repoRoot,
+    repoRoot: resolvedRepoRoot,
     contract,
     evidence: resolvedEvidence,
     evidencePath,
     workflowRunId,
-    testedCommit,
+    testedCommit: testedCommit ?? headCommit(resolvedRepoRoot),
     // Fixture acceptance must not depend on an ambient deployment selected by
     // the phase-loop process. Production callers omit this option, so the
     // guard continues to resolve and enforce its deployment repository.

@@ -43,7 +43,8 @@ function runSupervisorRepair(t, {
   mkdirSync(join(cwd, "todo-claims"), { recursive: true });
 
   // Write a claim file so get_repair_retry_budget_remaining can scope to it.
-  const claimData = { claim_id: claimId, selected_todo: "T-001" };
+  // Budget is scoped to todo_id (stable across claims), NOT claim_id.
+  const claimData = { claim_id: claimId, selected_todo: "T-001", todo_id: "T-001" };
   writeFileSync(join(cwd, "todo-claims", "current.json"), JSON.stringify(claimData), "utf8");
 
   if (budgetSeed) {
@@ -178,9 +179,8 @@ test("repair path: exhausted budget blocks and exits 76", (t) => {
     retryCap: 3,
     feedbackMatch: true,
     budgetSeed: {
-      schema_version: 1,
-      claim_id: "test-claim-001",
-      selected_todo: "T-001",
+      schema_version: 2,
+      todo_id: "T-001",
       remaining: 0,
       created_at: "fixture",
     },
@@ -233,8 +233,9 @@ test("repair path: budget persists and decrements across invocations", (t) => {
   mkdirSync(join(cwd, "todo-claims"), { recursive: true });
 
   // Write a claim file so budget functions can scope to it.
+  // Budget is scoped to todo_id (stable across claims), NOT claim_id.
   const claimId = "test-claim-001";
-  const claimData = { claim_id: claimId, selected_todo: "T-001" };
+  const claimData = { claim_id: claimId, selected_todo: "T-001", todo_id: "T-001" };
   writeFileSync(join(cwd, "todo-claims", "current.json"), JSON.stringify(claimData), "utf8");
 
   // First invocation: seed budget with remaining=9, runtime exits 76 once then success.
