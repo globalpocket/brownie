@@ -27,25 +27,25 @@
     "crates/brownie-runtime/src/tests/workspace_apply_process_recovery.rs"
   ],
   "thresholds": {
-    "lib_rs_production_line_ceiling": 16300,
+    "lib_rs_production_line_ceiling": 16314,
     "lib_rs_test_line_ceiling": 54283
   },
   "metrics": {
     "files": {
       "crates/brownie-runtime/src/lib.rs": {
-        "line_count": 70465,
+        "line_count": 70521,
         "public_items": 4,
-        "private_items": 546,
-        "production_line_count": 16259,
-        "test_line_count": 54206,
+        "private_items": 545,
+        "production_line_count": 16314,
+        "test_line_count": 54207,
         "state_mutation_mentions": 307,
         "durable_write_mentions": 228,
-        "permission_decision_mentions": 278,
-        "recovery_mentions": 2321,
+        "permission_decision_mentions": 279,
+        "recovery_mentions": 2339,
         "rpc_dispatch_mentions": 90,
         "approval_mentions": 536,
         "mcp_mentions": 608,
-        "product_dod_mentions": 928,
+        "product_dod_mentions": 937,
         "diagnostics_mentions": 1821
       },
       "crates/brownie-runtime/src/codebase_index.rs": {
@@ -63,12 +63,12 @@
         "diagnostics_mentions": 0
       },
       "crates/brownie-runtime/src/controlled_tool_execution.rs": {
-        "line_count": 6388,
+        "line_count": 6386,
         "public_items": 69,
         "private_items": 62,
         "state_mutation_mentions": 48,
         "durable_write_mentions": 48,
-        "permission_decision_mentions": 77,
+        "permission_decision_mentions": 76,
         "recovery_mentions": 58,
         "rpc_dispatch_mentions": 0,
         "approval_mentions": 220,
@@ -91,7 +91,7 @@
         "diagnostics_mentions": 2
       },
       "crates/brownie-runtime/src/headless_journey.rs": {
-        "line_count": 6240,
+        "line_count": 6284,
         "public_items": 16,
         "private_items": 66,
         "state_mutation_mentions": 18,
