@@ -2930,9 +2930,7 @@ fn workspace_read_intent_runtime_rejection_reason(
                 .unwrap_or_default(),
         );
     }
-    if !task_requires_workspace_write_proposal(record) {
-        return Ok(None);
-    }
+    // Duplicate read detection applies regardless of structured constraints.
     if run_has_workspace_read_for_same_path_without_write_proposal(store, record, input)? {
         if let Some(offset_bytes) = truncated_workspace_read_next_offset(store, record, input)? {
             return Ok(Some(format!(
@@ -5735,7 +5733,7 @@ mod mcp_approval_lock_tests {
                 requires_workspace_write_proposal: requires_write,
                 ..Default::default()
             });
-            assert!(task_goal_requires_workspace_write_proposal(&record.goal));
+            assert_eq!(task_requires_workspace_write_proposal(&record), requires_write);
             let input = json!({"path":"notes.txt"});
             assert!(
                 workspace_read_intent_runtime_rejection_reason(&store, &record, &input)

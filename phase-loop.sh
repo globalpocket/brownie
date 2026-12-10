@@ -10575,20 +10575,23 @@ if not expected_run_stamp or feedback.get("run_stamp") != expected_run_stamp:
     sys.exit(1)
 
 claim_id = claim.get("claim_id")
-selected = str(claim.get("selected_todo") or "")
-selected_first_line = selected.splitlines()[0] if selected.splitlines() else ""
-feedback_first_line = str(feedback.get("selected_todo_first_line") or "")
-if claim_id and feedback.get("claim_id") == claim_id:
-    sys.exit(0)
-if selected_first_line and feedback_first_line == selected_first_line:
-    sys.exit(0)
-sys.exit(1)
+feedback_claim_id = feedback.get("claim_id")
+# Reject if feedback has an explicitly different claim_id.
+if claim_id and feedback_claim_id and claim_id != feedback_claim_id:
+    sys.exit(1)
+# Reject if feedback has no claim_id and claim has one.
+if claim_id and not feedback_claim_id:
+    sys.exit(1)
+sys.exit(0)
 PY
 }
 
 get_repair_retry_budget_remaining() {
   if [ ! -f "$TODO_REPAIR_RETRY_BUDGET_FILE" ]; then
-    echo "999"
+    # No budget file means no budget initialized. This is NOT an error;
+    # the first decrement will create it. Return a sentinel value that
+    # callers can distinguish from "exhausted" (0).
+    echo "-1"
     return 0
   fi
   python3 - "$TODO_REPAIR_RETRY_BUDGET_FILE" "$TODO_CLAIM_FILE" <<'PY'
@@ -10602,20 +10605,49 @@ claim_path = pathlib.Path(sys.argv[2])
 try:
     with open(budget_path, encoding="utf-8") as handle:
         budget = json.load(handle)
+except Exception as exc:
+    # Budget file exists but is corrupt. This is a permanent failure.
+    # Print a sentinel that signals corruption; caller must stop.
+    print(f"corrupt:{exc}")
+    sys.exit(0)
+
+try:
     with open(claim_path, encoding="utf-8") as handle:
         claim = json.load(handle)
 except Exception:
-    print(999)
+    # Claim file missing or corrupt. Cannot determine TODO identity.
+    print("claim_missing")
     sys.exit(0)
 
-# Budget is scoped to claim_id. If claim changed, start fresh.
-budget_claim_id = budget.get("claim_id")
-current_claim_id = claim.get("claim_id")
-if budget_claim_id != current_claim_id:
-    print(999)
+# Budget is scoped to TODO contract identifier (todo_id), NOT claim_id.
+# claim_id changes on every claim issuance; todo_id is stable.
+budget_todo_id = budget.get("todo_id")
+current_todo_id = claim.get("todo_id") or claim.get("selected_todo")
+
+# If budget has no todo_id, it's from old schema. Treat as corrupt.
+if not budget_todo_id:
+    print("corrupt:missing_todo_id")
     sys.exit(0)
 
-remaining = budget.get("remaining", 0)
+# If current claim has no todo_id, we can't match. Signal identity mismatch.
+if not current_todo_id:
+    print("identity_mismatch:no_current_todo_id")
+    sys.exit(0)
+
+# If todo_id changed, the budget is for a different TODO. This is NOT
+# an error, but the caller must not treat it as "fresh budget". Return
+# a sentinel that signals "different TODO".
+if budget_todo_id != current_todo_id:
+    print(f"different_todo:{budget_todo_id}!={current_todo_id}")
+    sys.exit(0)
+
+# Budget matches current TODO. Return remaining count.
+try:
+    remaining = int(budget.get("remaining", 0))
+except (TypeError, ValueError):
+    print("corrupt:remaining_not_int")
+    sys.exit(0)
+
 print(max(0, remaining))
 PY
 }
@@ -10639,36 +10671,65 @@ except Exception:
     # Can't decrement without a claim, skip.
     sys.exit(0)
 
-claim_id = claim.get("claim_id")
-selected_todo = str(claim.get("selected_todo") or "").splitlines()[0] if claim.get("selected_todo") else ""
+# Budget is scoped to TODO contract identifier (todo_id), NOT claim_id.
+# claim_id changes on every claim issuance; todo_id is stable across claims.
+todo_id = claim.get("todo_id") or claim.get("selected_todo")
+if not todo_id:
+    # Can't determine TODO identity. Skip decrement.
+    sys.exit(0)
 
-# Read current budget or start fresh.
+# Read current budget.
 budget = {}
 try:
     with open(budget_path, encoding="utf-8") as handle:
         budget = json.load(handle)
 except Exception:
+    # No budget file or corrupt. This is initialization, not corruption.
+    # We only initialize if the file doesn't exist or is empty.
     pass
 
-# Reset budget if claim changed, then decrement.
-# First initialization decrements to 9, so exactly 10 retries are allowed
+# If budget exists but has no todo_id, it's from old schema or corrupt.
+# Do NOT reset; this is a permanent failure. Exit with error.
+if budget and not budget.get("todo_id"):
+    sys.exit(1)
+
+# If budget exists and todo_id matches, decrement.
+# If budget exists and todo_id differs, this is a different TODO. Do NOT reset.
+# The caller should have checked get_repair_retry_budget_remaining first.
+if budget and budget.get("todo_id") != todo_id:
+    # Different TODO. This is an error condition; do not reset budget.
+    sys.exit(1)
+
+# Initialize or decrement.
+# First initialization sets remaining=9, so exactly 10 retries are allowed
 # (10 → 9, 9 → 8, …, 1 → 0, then the 11th attempt finds remaining=0).
-if budget.get("claim_id") != claim_id:
+if not budget:
     budget = {
-        "schema_version": 1,
-        "claim_id": claim_id,
-        "selected_todo": selected_todo,
+        "schema_version": 2,
+        "todo_id": todo_id,
         "remaining": 9,
         "created_at": timestamp,
     }
 else:
-    budget["remaining"] = max(0, budget.get("remaining", 10) - 1)
+    try:
+        budget["remaining"] = max(0, int(budget.get("remaining", 10)) - 1)
+    except (TypeError, ValueError):
+        # Corrupt remaining field. Do not reset.
+        sys.exit(1)
 
 budget["last_decrement_at"] = timestamp
 
 tmp_path.write_text(json.dumps(budget, indent=2), encoding="utf-8")
 tmp_path.replace(budget_path)
 PY
+  local rc=$?
+  if [ "$rc" -ne 0 ]; then
+    # Decrement failed (corrupt budget, identity mismatch, etc.).
+    # This is a permanent failure; do not retry.
+    printf '%s repair_retry_budget_permanent_failure rc=%s\n' "$(now_utc)" "$rc" >> "$SUPERVISOR_LOG"
+    return 1
+  fi
+  return 0
 }
 
 write_runtime_terminal_repair_feedback() {
@@ -23084,11 +23145,20 @@ supervise() {
     if active_todo_claim_exists; then
       local pre_dispatch_budget
       pre_dispatch_budget="$(get_repair_retry_budget_remaining)"
-      if [ "$pre_dispatch_budget" -eq 0 ]; then
-        printf '%s repair_retry_budget_exhausted_pre_dispatch exit_code=76 budget_remaining=0\n' "$(now_utc)" >> "$SUPERVISOR_LOG"
-        write_status "blocked" "Repair retry budget exhausted for claim before dispatch." "" "76" "$CONSECUTIVE_FAILURES"
-        exit 76
-      fi
+      # Handle sentinel string returns from get_repair_retry_budget_remaining.
+      case "$pre_dispatch_budget" in
+        corrupt:*|claim_missing|identity_mismatch:*|different_todo:*)
+          # Permanent failure: corrupt budget, missing claim, or identity mismatch.
+          printf '%s repair_retry_budget_permanent_error pre_dispatch value=%s\n' "$(now_utc)" "$pre_dispatch_budget" >> "$SUPERVISOR_LOG"
+          write_status "blocked" "Repair retry budget unavailable: $pre_dispatch_budget" "" "76" "$CONSECUTIVE_FAILURES"
+          exit 76
+          ;;
+        0)
+          printf '%s repair_retry_budget_exhausted_pre_dispatch exit_code=76 budget_remaining=0\n' "$(now_utc)" >> "$SUPERVISOR_LOG"
+          write_status "blocked" "Repair retry budget exhausted for claim before dispatch." "" "76" "$CONSECUTIVE_FAILURES"
+          exit 76
+          ;;
+      esac
     fi
     if run_brownie_once; then
       # `set +e` is intentional for durable cleanup, so a legacy branch may
@@ -23125,12 +23195,27 @@ supervise() {
       if [ "$run_status" -eq 76 ] && active_todo_claim_exists && active_repair_feedback_matches_claim_and_run "$PHASE_LOOP_ACTIVE_RUN_STAMP"; then
         local budget_remaining
         budget_remaining="$(get_repair_retry_budget_remaining)"
-        if [ "$budget_remaining" -eq 0 ]; then
-          printf '%s repair_retry_budget_exhausted run_status=%s budget_remaining=0\n' "$(now_utc)" "$run_status" >> "$SUPERVISOR_LOG"
-          write_status "blocked" "Repair retry budget exhausted for claim after repeated terminal failures." "" "$run_status" "$CONSECUTIVE_FAILURES"
+        # Handle sentinel string returns from get_repair_retry_budget_remaining.
+        case "$budget_remaining" in
+          corrupt:*|claim_missing|identity_mismatch:*|different_todo:*)
+            # Permanent failure: corrupt budget, missing claim, or identity mismatch.
+            printf '%s repair_retry_budget_permanent_error run_status=%s value=%s\n' "$(now_utc)" "$run_status" "$budget_remaining" >> "$SUPERVISOR_LOG"
+            write_status "blocked" "Repair retry budget unavailable: $budget_remaining" "" "76" "$CONSECUTIVE_FAILURES"
+            exit 76
+            ;;
+          0)
+            printf '%s repair_retry_budget_exhausted run_status=%s budget_remaining=0\n' "$(now_utc)" "$run_status" >> "$SUPERVISOR_LOG"
+            write_status "blocked" "Repair retry budget exhausted for claim after repeated terminal failures." "" "$run_status" "$CONSECUTIVE_FAILURES"
+            exit 76
+            ;;
+        esac
+        decrement_repair_retry_budget
+        local decrement_rc=$?
+        if [ "$decrement_rc" -ne 0 ]; then
+          # decrement_repair_retry_budget already logged the permanent failure.
+          write_status "blocked" "Repair retry budget decrement failed (rc=$decrement_rc)." "" "76" "$CONSECUTIVE_FAILURES"
           exit 76
         fi
-        decrement_repair_retry_budget
         CONSECUTIVE_FAILURES=0
         printf '%s repair_feedback_retry_scheduled run_status=%s run_stamp=%s budget_remaining=%s\n' "$(now_utc)" "$run_status" "$PHASE_LOOP_ACTIVE_RUN_STAMP" "$budget_remaining" >> "$SUPERVISOR_LOG"
         interruptible_sleep "$PHASE_LOOP_INTERVAL_SECONDS" || true

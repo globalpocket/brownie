@@ -906,7 +906,22 @@ impl RuntimeClient {
         validate_accepted_completion_route(&finalized_route)?;
         validate_completion_finalization(&finalized_route)?;
 
-        Ok(finalized_route)
+        // Preserve the original drive's status and stop_reason so that
+        // downstream consumers see the actual task execution outcome
+        // rather than the NoEligibleTask from the finalization route.
+        let mut finalized = finalized_route;
+        if let (Some(orig_obj), Some(fin_obj)) = (
+            result.as_object(),
+            finalized.as_object_mut(),
+        ) {
+            if let Some(status) = orig_obj.get("status") {
+                fin_obj.insert("status".to_string(), status.clone());
+            }
+            if let Some(stop_reason) = orig_obj.get("stop_reason") {
+                fin_obj.insert("stop_reason".to_string(), stop_reason.clone());
+            }
+        }
+        Ok(finalized)
     }
 
     fn follow_parent_join_routes_if_available(

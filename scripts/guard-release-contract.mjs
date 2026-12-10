@@ -369,7 +369,7 @@ function validateRuntimeReleaseContract(contract, options = {}) {
 
   // Split dev format-check from strict ship gate:
   // - strictMode=false (dev): require runtime_release_ready === false
-  // - strictMode=true (ship gate): accept boolean but enforce consistency with audit
+  // - strictMode=true (ship gate): enforce strict readiness with audit and conditions
   if (!strictMode) {
     requireValue(
       contract.runtime_release_ready === false,
@@ -383,12 +383,25 @@ function validateRuntimeReleaseContract(contract, options = {}) {
       `${contractPath} runtime_release_ready must be a boolean.`
     );
 
-    // When strict mode and runtime_release_ready=true, audit must be satisfied
+    // Strict mode: audit must always be satisfied for ship gate
+    requireValue(
+      audit.release_engineering_contract?.status === 'satisfied',
+      errors,
+      `${contractPath} strict ship gate requires audit.release_engineering_contract.status=satisfied.`
+    );
+
+    // Strict mode: when runtime_release_ready=true, all conditions must be satisfied
     if (contract.runtime_release_ready === true) {
-      requireValue(
-        audit.release_engineering_contract?.status === 'satisfied',
-        errors,
-        `${contractPath} runtime_release_ready=true requires audit.release_engineering_contract.status=satisfied.`
+      // Already validated in the condition check below (line 416-423)
+    }
+
+    // Strict mode: when runtime_release_ready=false, block ship gate
+    // This is the key fix: audit=true, contract=false, judgment=false must fail
+    if (contract.runtime_release_ready === false) {
+      errors.push(
+        `${contractPath} strict ship gate requires runtime_release_ready=true. ` +
+        `Contract is not ready but audit status is satisfied. ` +
+        `This is the invalid state: audit=true, contract=false, judgment=false.`
       );
     }
   }
@@ -636,6 +649,78 @@ function validateRuntimeReleaseContract(contract, options = {}) {
   return errors;
 }
 
+/**
+ * Compute per-condition satisfaction and blocking reasons for strict ship gate.
+ * Returns an array of { id, status, blocking_reasons } for each required condition.
+ */
+function computeConditionStatus(contract, audit, errors) {
+  const conditions = Array.isArray(contract.release_ready_conditions) ? contract.release_ready_conditions : [];
+  const conditionById = new Map(conditions.map((condition) => [condition?.id, condition]));
+  const readinessReleaseBlockers = Array.isArray(audit.release_blockers) ? audit.release_blockers : [];
+  const unresolvedBlockerCondition = conditionById.get('no_unresolved_release_blockers');
+  const trace = contract.commit_trace ?? {};
+
+  const status = requiredConditionIds.map((id) => {
+    const condition = conditionById.get(id);
+    const blockingReasons = [];
+
+    if (!condition) {
+      return {
+        id,
+        status: 'missing',
+        blocking_reasons: [`Condition ${id} not defined in contract`]
+      };
+    }
+
+    // Check basic validity
+    if (condition.release_blocking !== true) {
+      blockingReasons.push('Condition must be release_blocking');
+    }
+    if (!isNonEmptyString(condition.status)) {
+      blockingReasons.push('Condition status must be non-empty');
+    }
+    if (!Array.isArray(condition.required_evidence) || condition.required_evidence.length === 0) {
+      blockingReasons.push('Condition required_evidence must be non-empty');
+    }
+
+    // Determine actual satisfaction
+    let conditionStatus = condition.status;
+    if (conditionStatus !== 'satisfied') {
+      blockingReasons.push(`Condition status is ${conditionStatus}, not satisfied`);
+    }
+
+    // Check no_unresolved_release_blockers specifically
+    if (id === 'no_unresolved_release_blockers' && unresolvedBlockerCondition) {
+      if (readinessReleaseBlockers.length > 0 &&
+          ['implemented_sufficient', 'satisfied'].includes(unresolvedBlockerCondition.status)) {
+        blockingReasons.push(`Condition claims satisfied but audit has ${readinessReleaseBlockers.length} unresolved release blockers`);
+      }
+    }
+
+    // Check commit_trace binding for conditions that require it
+    if (['implementation_commit_bound', 'tested_commit_bound', 'workflow_run_id_bound', 'artifact_sha256_bound'].includes(id)) {
+      const requiredFields = {
+        'implementation_commit_bound': 'implementation_commit',
+        'tested_commit_bound': 'tested_commit',
+        'workflow_run_id_bound': 'workflow_run_id',
+        'artifact_sha256_bound': 'artifact_sha256'
+      };
+      const field = requiredFields[id];
+      if (!trace[field] || trace[field] === null) {
+        blockingReasons.push(`commit_trace.${field} is not bound`);
+      }
+    }
+
+    return {
+      id,
+      status: blockingReasons.length > 0 ? 'blocked' : conditionStatus,
+      blocking_reasons: blockingReasons
+    };
+  });
+
+  return status;
+}
+
 export function runReleaseContractGuard(options = {}) {
   const repoRoot = options.repoRoot ?? defaultRepoRoot;
   const contractPath = options.contractPath ?? process.env.BROWNIE_RUNTIME_RELEASE_CONTRACT ?? defaultContractPath;
@@ -663,7 +748,14 @@ export function runReleaseContractGuard(options = {}) {
     strictMode
   }));
   validateExecutableTraceBinding(repoRoot, contract, errors, contractPath);
-  return { errors, contractPath };
+
+  // Compute per-condition satisfaction and blocking reasons for strict ship gate
+  let conditionStatus = null;
+  if (strictMode) {
+    conditionStatus = computeConditionStatus(contract, audit, errors);
+  }
+
+  return { errors, contractPath, conditionStatus };
 }
 
 function isMainModule() {
@@ -685,5 +777,21 @@ if (isMainModule()) {
     }
     process.exit(1);
   }
+
+  // In strict mode, output per-condition satisfaction and blocking reasons
+  if (strictMode && result.conditionStatus) {
+    const unsatisfied = result.conditionStatus.filter((c) => c.status !== 'satisfied');
+    if (unsatisfied.length > 0) {
+      console.log('Ship gate blocked by unsatisfied conditions:');
+      for (const condition of unsatisfied) {
+        console.log(`- ${condition.id}: ${condition.status}`);
+        for (const reason of condition.blocking_reasons) {
+          console.log(`    • ${reason}`);
+        }
+      }
+      process.exit(1);
+    }
+  }
+
   console.log(`Runtime release contract guard passed for ${result.contractPath}${strictMode ? ' (strict mode)' : ''}.`);
 }

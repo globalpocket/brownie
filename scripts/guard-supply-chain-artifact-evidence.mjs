@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { loadPhaseLoopActorDeployment } from './phase-loop-actor-deployment.mjs';
 
@@ -57,6 +58,33 @@ function isArtifactSmokeStepId(stepId) {
 
 function sha256Text(text) {
   return `sha256:${crypto.createHash('sha256').update(text).digest('hex')}`;
+}
+
+function gitValue(repoRoot, args) {
+  const result = spawnSync('git', args, {
+    cwd: repoRoot,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  if (result.error || result.status !== 0) {
+    return null;
+  }
+  return (result.stdout ?? '').trim() || null;
+}
+
+function verifyArtifactSourceCommitAgainstCheckout(repoRoot, artifact, errors, pathLabel) {
+  if (!sourceCommitHashPattern.test(artifact.source_commit)) {
+    return;
+  }
+  const artifactCommitSha = artifact.source_commit.slice('sha256:'.length);
+  const checkedOutCommit = gitValue(repoRoot, ['rev-parse', 'HEAD']);
+  if (checkedOutCommit === null) {
+    errors.push(`${pathLabel}.source_commit cannot be verified: git rev-parse HEAD failed in ${repoRoot}.`);
+    return;
+  }
+  if (artifactCommitSha !== checkedOutCommit) {
+    errors.push(`${pathLabel}.source_commit ${artifact.source_commit} does not match the checked out commit ${checkedOutCommit}.`);
+  }
 }
 
 function validateArtifactProvenanceBinding(artifact, errors, pathLabel) {
@@ -469,6 +497,7 @@ function validateEvidence(evidence, options = {}) {
       requireValue(sourceCommitHashPattern.test(artifact.source_commit), errors, `sections.artifacts.artifacts[${index}].source_commit must be sha256:<40 lowercase git commit hex>.`);
       requireValue(artifact.source_clean_tree === 'clean', errors, `sections.artifacts.artifacts[${index}].source_clean_tree must be clean.`);
       requireValue(hashPattern.test(artifact.source_identity), errors, `sections.artifacts.artifacts[${index}].source_identity must be sha256:<64 lowercase hex>.`);
+      verifyArtifactSourceCommitAgainstCheckout(repoRoot, artifact, errors, `sections.artifacts.artifacts[${index}]`);
       validateArtifactProvenanceBinding(artifact, errors, `sections.artifacts.artifacts[${index}]`);
     }
     validateReleaseEvidenceRoundtripBinding(repoRoot, artifacts, errors, expected);

@@ -5334,15 +5334,59 @@ pub(super) fn handle_headless_run_drive(
     }
 
     let executed_count = advances.iter().map(|advance| advance.executed_count).sum();
+    if std::env::var("BROWNIE_DEBUG_DRIVE").is_ok() {
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open("/tmp/brownie-drive-debug.log")
+        {
+            use std::io::Write;
+            let _ = writeln!(
+                file,
+                "[drive] advances={} executed_count={} statuses={:?} stop_reasons={:?}",
+                advances.len(),
+                executed_count,
+                advances
+                    .iter()
+                    .map(|a| format!("{:?}", a.status))
+                    .collect::<Vec<_>>(),
+                advances
+                    .iter()
+                    .map(|a| a.stop_reason.clone())
+                    .collect::<Vec<_>>(),
+            );
+        }
+    }
     let replayed_count = advances.iter().map(|advance| advance.replayed_count).sum();
     let end_session_sequence = advances
         .last()
         .map(|advance| advance.session_sequence)
         .unwrap_or(drive_start_session_sequence);
-    let status = advances
-        .last()
-        .map(|advance| advance.status.clone())
-        .unwrap_or(HeadlessContinueOnceStatus::NoEligibleTask);
+    // When any advance executed a task, the drive status and stop_reason must
+    // reflect that work even if the final advance found no eligible task (e.g.
+    // the task completed and no further continuation was available).  Without
+    // this, the CLI would see "no_eligible_task" instead of "task_executed".
+    let status = if executed_count > 0 {
+        let executed_advance = advances
+            .iter()
+            .rev()
+            .find(|advance| advance.executed_count > 0)
+            .expect("executed_count > 0 implies at least one advance executed");
+        let s = executed_advance.status.clone();
+        if executed_advance.stop_reason.is_empty()
+            || executed_advance.stop_reason == "no_eligible_task"
+        {
+            stop_reason = "bounded_progress".to_string();
+        } else {
+            stop_reason = executed_advance.stop_reason.clone();
+        }
+        s
+    } else {
+        advances
+            .last()
+            .map(|advance| advance.status.clone())
+            .unwrap_or(HeadlessContinueOnceStatus::NoEligibleTask)
+    };
     let post_tasks = match store.tasks().list_tasks() {
         Ok(tasks) => tasks,
         Err(error) => return error_response(id, -32603, &format!("internal error: {error}")),
