@@ -69722,7 +69722,7 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[]},"error":{"code":-32
             "timeout" => {
                 r#"#!/bin/sh
 read request
-sleep 180
+sleep 30
 "#
                 .to_string()
             }
