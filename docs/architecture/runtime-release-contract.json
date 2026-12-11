@@ -46,7 +46,7 @@
       }
     },
     "contract_registry_fingerprint": "sha256:4250fb47242f2bdc4ac26ce1d0cf8ecedbd27627eb9e3117acc82e3719eb934d",
-    "readiness_audit_content_sha256": "sha256:34382d2d4a711ce0a75817ef9fa2929e42c5c13bf1077e24ca52b538306a4e07",
+    "readiness_audit_content_sha256": "sha256:76e9028cf2d9b943a280b589a836936ef3cf0cc8c49f9c2f8ec2c19095ec3163",
     "mode_pack_fingerprint": null,
     "product_dod_fingerprint": null,
     "evidence_alignment_note": "Trace fields bound from Release Workflow run 47799515437 (attempt 3) on commit ed2c0d5e. All four targets (darwin-arm64, linux-arm64, linux-x64, win32-x64) produced verified runtime journey and soak evidence with matching digests. Artifact SHA-256 is the darwin-arm64 primary binding."
