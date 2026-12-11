@@ -69730,7 +69730,7 @@ sleep 30
                 r#"#!/bin/sh
 printf '%s\n' "$$" > "$(dirname "$0")/mcp-timeout.pid"
 read request
-sleep 65
+sleep 30
 "#
                 .to_string()
             }
