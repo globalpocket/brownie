@@ -180,6 +180,7 @@ jobs:
 
   runtime-platform:
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -208,7 +209,7 @@ jobs:
       - name: Runtime cargo test
         env:
           BROWNIE_MCP_TIMEOUT_MS: "10000"
-        run: cargo test -p brownie-runtime --all-features
+        run: cargo test -p brownie-runtime --all-features -- --nocapture
 
       - name: Runtime workspace recovery on Windows
         if: runner.os == 'Windows'
