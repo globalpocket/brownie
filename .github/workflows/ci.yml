@@ -206,6 +206,8 @@ jobs:
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
       - name: Runtime cargo test
+        env:
+          BROWNIE_MCP_TIMEOUT_MS: "10000"
         run: cargo test -p brownie-runtime --all-features
 
       - name: Runtime workspace recovery on Windows

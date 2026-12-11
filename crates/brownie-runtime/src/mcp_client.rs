@@ -21,8 +21,13 @@ pub const MCP_PROTOCOL_VERSION: &str = "2026-07-28";
 // The budget must cover slow interpreter startup on Windows CI, where the
 // fake MCP test servers are PowerShell scripts that need several seconds to
 // start. Timeout scenarios sleep past this budget so the deadline still
-// fires.
-const MCP_STDIO_TIMEOUT_MS: u64 = 180_000;
+// fires. Override with BROWNIE_MCP_TIMEOUT_MS for faster test runs.
+fn mcp_stdio_timeout_ms() -> u64 {
+    std::env::var("BROWNIE_MCP_TIMEOUT_MS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(180_000)
+}
 const MAX_MCP_RESPONSE_BYTES: usize = 131_072;
 const MAX_MCP_SCHEMA_BYTES: usize = 16_384;
 const MAX_MCP_DESCRIPTION_CHARS: usize = 1_000;
@@ -281,7 +286,7 @@ pub fn list_tools_with_secret_resolver(
     secret_resolver: &dyn McpSecretResolver,
 ) -> Result<McpToolCatalog> {
     let executable_identity = materialize_mcp_executable_identity(config)?;
-    let deadline = McpStdioDeadline::after(Duration::from_millis(MCP_STDIO_TIMEOUT_MS));
+    let deadline = McpStdioDeadline::after(Duration::from_millis(mcp_stdio_timeout_ms()));
     let response = stdio_request(
         config,
         secret_resolver,
@@ -438,7 +443,7 @@ pub fn call_tool_with_secret_resolver(
             }),
         ));
     }
-    let deadline = McpStdioDeadline::after(Duration::from_millis(MCP_STDIO_TIMEOUT_MS));
+    let deadline = McpStdioDeadline::after(Duration::from_millis(mcp_stdio_timeout_ms()));
     let response = stdio_request(
         config,
         secret_resolver,
