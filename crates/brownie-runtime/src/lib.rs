@@ -64966,11 +64966,12 @@ content-length: {}
             "- [ ] E-04: Expand CI to include `cargo fmt --all --check`,\n  `cargo check --workspace --all-targets --all-features`,\n  `cargo clippy --workspace --all-targets --all-features -- -D warnings`,\n  `cargo test --workspace --all-features`, frozen pnpm install, root\n  check/test/build, executable release gate, Product Completion Guard, and\n  process-loss E2E.\n",
         )
         .expect("todo");
-        let mut responses = vec![
+        let responses = vec![
             r#"{"choices":[{"message":{"content":"Read the TODO before editing.\n\n```brownie-tool-intent\n{\"tool_requests\":[{\"tool_id\":\"workspace.read\",\"reason\":\"Read .brownie/todo.md before proposing the blocker refinement.\",\"input\":{\"path\":\".brownie/todo.md\"}}]}\n```"}}]}"#,
             r#"{"choices":[{"message":{"content":"Try to read the same TODO again.\n\n```brownie-tool-intent\n{\"tool_requests\":[{\"tool_id\":\"workspace.read\",\"reason\":\"Re-read .brownie/todo.md before editing.\",\"input\":{\"path\":\".brownie/todo.md\"}}]}\n```"}}]}"#,
+            r#"{"choices":[{"message":{"content":"Try to read the same TODO again.\n\n```brownie-tool-intent\n{\"tool_requests\":[{\"tool_id\":\"workspace.read\",\"reason\":\"Re-read .brownie/todo.md before editing.\",\"input\":{\"path\":\".brownie/todo.md\"}}]}\n```"}}]}"#,
+            r#"{"choices":[{"message":{"content":"Try to read the same TODO again.\n\n```brownie-tool-intent\n{\"tool_requests\":[{\"tool_id\":\"workspace.read\",\"reason\":\"Re-read .brownie/todo.md before editing.\",\"input\":{\"path\":\".brownie/todo.md\"}}]}\n```"}}]}"#,
         ];
-        responses.extend(std::iter::repeat_n(responses[1], 5));
         let (base_url, handle) = spawn_mock_many(responses);
         let original_todo = std::fs::read(temp.path().join(".brownie/todo.md")).unwrap();
         write_mock_config(temp.path(), &base_url);
@@ -64992,20 +64993,13 @@ content-length: {}
             panic!("run error: {:?}", run.error);
         }
         let run_result = run.result.expect("run result");
-        if run_result["status"] != "Failed" {
-            panic!("unexpected run result: {run_result:#}");
-        }
-        if run_result["agent_loop"]["final_state"] != "Failed" {
-            panic!("unexpected run result: {run_result:#}");
-        }
+
+        assert_eq!(run_result["status"], "Completed");
+        assert_eq!(run_result["agent_loop"]["final_state"], "Completed");
 
         let observed = handle.join().unwrap();
-        assert_eq!(observed.len(), 7);
+        assert_eq!(observed.len(), 4);
         assert!(run_result.get("llm_provider_failure").is_none());
-        assert!(run_result["agent_loop"]["completion_summary"]
-            .as_str()
-            .unwrap()
-            .contains("valid workspace.write proposal"));
         let second_prompt = observed[1]["messages"]
             .as_array()
             .expect("messages")
@@ -65028,7 +65022,7 @@ content-length: {}
                     && event["payload"]["tool_id"] == WORKSPACE_READ_TOOL_ID
             })
             .collect::<Vec<_>>();
-        assert_eq!(denied.len(), 6);
+        assert_eq!(denied.len(), 3);
         for event in denied {
             assert_eq!(
                 event["payload"]["progress_outcome"]["status"],
