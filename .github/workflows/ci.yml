@@ -116,6 +116,11 @@ jobs:
         with:
           toolchain: stable
 
+      - name: Install cargo nextest
+        uses: taiki-e/install-action@3172f2e2a98e8ed14f8d9abe9abb7665a62d1b6d # v2
+        with:
+          tool: cargo-nextest
+
       - name: Cargo fmt
         run: cargo fmt --all -- --check
 
@@ -125,8 +130,8 @@ jobs:
       - name: Cargo clippy
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
-      - name: Cargo test
-        run: cargo test --workspace --all-features
+      - name: Cargo nextest
+        run: cargo nextest run --workspace --all-features
 
       - name: Setup Node
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -200,16 +205,21 @@ jobs:
         with:
           toolchain: stable
 
+      - name: Install cargo nextest
+        uses: taiki-e/install-action@3172f2e2a98e8ed14f8d9abe9abb7665a62d1b6d # v2
+        with:
+          tool: cargo-nextest
+
       - name: Cargo check
         run: cargo check --workspace --all-targets --all-features
 
       - name: Cargo clippy
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
-      - name: Runtime cargo test
+      - name: Runtime cargo nextest
         env:
           BROWNIE_MCP_TIMEOUT_MS: "10000"
-        run: cargo test -p brownie-runtime --all-features -- --nocapture
+        run: cargo nextest run -p brownie-runtime --all-features
 
       - name: Runtime workspace recovery on Windows
         if: runner.os == 'Windows'
@@ -224,24 +234,24 @@ jobs:
             'tests::durable_delete_transaction_owned_process_recovery',
             'tests::durable_explicit_transaction_owned_process_recovery'
           )
-          $registered = cargo test -p brownie-runtime --all-features --lib -- --list
+          $registered = cargo nextest list -p brownie-runtime --all-features --lib
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           foreach ($test in $tests) {
-            if ($registered -cnotcontains "${test}: test") {
+            if ($registered -cnotcontains $test) {
               throw "Required Windows recovery test is missing: $test"
             }
-            $output = cargo test -p brownie-runtime --all-features --lib $test -- --exact
+            $output = cargo nextest run -p brownie-runtime --all-features --lib -E "test($test)"
             $testExit = $LASTEXITCODE
             $output | Write-Output
             if ($testExit -ne 0) { exit $testExit }
-            if ($output -cnotcontains "test $test ... ok") {
+            if ($output -cnotcontains "PASS") {
               throw "Required Windows recovery test did not report a pass: $test"
             }
           }
 
       - name: Verify unsupported index platform fails closed
         if: runner.os == 'Windows'
-        run: cargo test -p brownie-indexer unsupported_platform_fails_closed
+        run: cargo nextest run -p brownie-indexer -E "test(unsupported_platform_fails_closed)"
 
   index-platform:
     runs-on: windows-latest
@@ -260,6 +270,11 @@ jobs:
         with:
           toolchain: stable
 
+      - name: Install cargo nextest
+        uses: taiki-e/install-action@3172f2e2a98e8ed14f8d9abe9abb7665a62d1b6d # v2
+        with:
+          tool: cargo-nextest
+
       - name: Cargo check
         run: cargo check --workspace --all-targets --all-features
 
@@ -267,4 +282,4 @@ jobs:
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
       - name: Verify unsupported index platform fails closed
-        run: cargo test -p brownie-indexer unsupported_platform_fails_closed
+        run: cargo nextest run -p brownie-indexer -E "test(unsupported_platform_fails_closed)"
