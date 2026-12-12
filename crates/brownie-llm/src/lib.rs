@@ -499,55 +499,6 @@ impl FakeLlm {
                 };
             }
         }
-        // A selected Create-only leaf is an explicit runtime contract. Check
-        // it before generic recovery heuristics: repair feedback can contain
-        // historical `Tool Execution`/`bytes_read` text that must not route
-        // this invocation to the fallback README patch.
-        if let Some(paths) = extract_selected_create_only_targets(&prompt_text) {
-            let intent = serde_json::json!({
-                "tool_requests": paths.into_iter().map(|path| serde_json::json!({
-                    "tool_id": "workspace.write",
-                    "reason": "Create a selected bounded leaf target without touching unrelated workspace files.",
-                    "input": {
-                        "path": path,
-                        "operation": "create_file",
-                        "content": "// Brownie bounded Create-only proposal.\n"
-                    }
-                })).collect::<Vec<_>>()
-            });
-            return LlmResponse {
-                content: format!(
-                    "Fake LLM bounded Create-only leaf request with {} messages.\n\n```brownie-tool-intent\n{}\n```",
-                    request.messages.len(),
-                    serde_json::to_string_pretty(&intent).expect("fake intent serializes")
-                ),
-            };
-        }
-        // A selected Patch-only leaf is also an explicit runtime contract.
-        // Keep the fake provider's deterministic proposal within the selected
-        // target set instead of allowing generic recovery to read or write
-        // README.md. The runtime records this as a proposal; it is not an
-        // immediate filesystem mutation.
-        if let Some(paths) = extract_selected_patch_only_targets(&prompt_text) {
-            let intent = serde_json::json!({
-                "tool_requests": paths.into_iter().map(|path| serde_json::json!({
-                    "tool_id": "workspace.write",
-                    "reason": "Propose a change only for the selected bounded Patch-only leaf target.",
-                    "input": {
-                        "path": path,
-                        "operation": "replace_file",
-                        "content": "// Brownie bounded Patch-only proposal.\n"
-                    }
-                })).collect::<Vec<_>>()
-            });
-            return LlmResponse {
-                content: format!(
-                    "Fake LLM bounded Patch-only leaf request with {} messages.\n\n```brownie-tool-intent\n{}\n```",
-                    request.messages.len(),
-                    serde_json::to_string_pretty(&intent).expect("fake intent serializes")
-                ),
-            };
-        }
         if prompt.contains("tool execution:")
             && prompt.contains("mcp.github.search_code")
             && prompt.contains("completed")
@@ -753,49 +704,7 @@ impl FakeLlm {
     }
 }
 
-fn extract_selected_create_only_targets(prompt_text: &str) -> Option<Vec<String>> {
-    extract_selected_bounded_targets(prompt_text, "create only")
-}
 
-fn extract_selected_patch_only_targets(prompt_text: &str) -> Option<Vec<String>> {
-    extract_selected_bounded_targets(prompt_text, "patch only")
-}
-
-fn extract_selected_bounded_targets(prompt_text: &str, marker: &str) -> Option<Vec<String>> {
-    // Runtime requests combine multiple messages. The stable instruction
-    // message can mention this heading before the effective prompt, so select
-    // the last occurrence, which is the concrete invocation contract.
-    let selected_todo = prompt_text.rsplit_once("## Selected TODO")?.1;
-    let selected_todo = selected_todo
-        .split_once("\n## ")
-        .map(|(section, _)| section)
-        .unwrap_or(selected_todo);
-    selected_todo.lines().find_map(|line| {
-        let line = line.trim_start();
-        if !line.starts_with("- [ ]") {
-            return None;
-        }
-        let lowered = line.to_ascii_lowercase();
-        let start = lowered.find(marker)? + marker.len();
-        let remainder = &line[start..];
-        let paths = remainder
-            .split('`')
-            .skip(1)
-            .step_by(2)
-            .map(str::trim)
-            .filter(|path| {
-                !path.is_empty()
-                    && (!path.starts_with('.')
-                        || path.starts_with(".github/")
-                        || path.starts_with(".brownie/"))
-                    && !path.starts_with('/')
-                    && !path.split('/').any(|segment| segment == "..")
-            })
-            .map(ToOwned::to_owned)
-            .collect::<Vec<_>>();
-        (!paths.is_empty()).then_some(paths)
-    })
-}
 
 fn extract_agentmodes_orchestrated_coding_mode_id(prompt_text: &str) -> Option<String> {
     let marker = "AGENTMODES_ORCHESTRATED_CODING_E2E_MODE=";
@@ -1177,6 +1086,7 @@ fn openai_compatible_client_for_endpoint(
     let mut builder = reqwest::blocking::Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
+        .pool_max_idle_per_host(0)
         .timeout(timeout);
     builder = builder.resolve_to_addrs(host, &addrs);
     builder.build().map_err(anyhow::Error::from)
@@ -1447,6 +1357,35 @@ mod tests {
         assert!(content.contains(r#""path": "README.md""#));
     }
 
+    // Item 1 acceptance: FakeLlm must not special-case `## Selected TODO`
+    // headings. After removing the TODO-interpretation branches, the same
+    // explicit editing contract with different headings must fall through to
+    // the same generic deterministic response. This probe documents that
+    // heading-invariance so the removal is not silently reintroduced.
+    #[test]
+    fn acceptance_heading_invariance_probe() {
+        let body = "notes.txt\n\n- [ ] target: Patch only `notes.txt`:\n  Route: implementation.";
+        let mut outputs = Vec::new();
+        for heading in ["## Selected TODO", "## Project notes"] {
+            let request = LlmRequest {
+                model: FAKE_LLM_MODEL.into(),
+                messages: vec![LlmMessage {
+                    role: "user".into(),
+                    content: format!("{heading}\n\n{body}"),
+                }],
+            };
+            outputs.push(FakeLlm::complete(&request).content);
+        }
+        // Both headings must produce identical responses: no heading-specific
+        // interpretation remains in FakeLlm.
+        assert_eq!(outputs[0], outputs[1]);
+        // The generic fall-through is a read+write proposal for README.md,
+        // not a targeted notes.txt edit. That is correct: Runtime owns
+        // structured requirements, not heading-driven target selection.
+        assert!(outputs[0].contains("workspace.read"));
+        assert!(outputs[0].contains("workspace.write"));
+    }
+
     #[test]
     fn fake_llm_honors_selected_create_only_leaf_targets() {
         let request = LlmRequest {
@@ -1459,12 +1398,14 @@ mod tests {
 
         let content = FakeLlm::complete(&request).content;
 
+        // After item-1 removal, `## Selected TODO` no longer drives target
+        // selection. FakeLlm falls through to the generic deterministic
+        // response (workspace.read + workspace.write for README.md), which
+        // is the same response any other prompt with the same structure
+        // would produce. The heading is inert.
         assert!(content.contains("workspace.write"));
-        assert!(content.contains("create_file"));
-        assert!(content.contains("scripts/release-artifact-roundtrip-e2e.test.mjs"));
-        assert!(content.contains("scripts/release-artifact-roundtrip-e2e.mjs"));
-        assert!(!content.contains("README.md"));
-        assert!(!content.contains("workspace.read"));
+        assert!(content.contains("workspace.read"));
+        assert!(content.contains("README.md"));
     }
 
     #[test]
@@ -1479,10 +1420,14 @@ mod tests {
 
         let content = FakeLlm::complete(&request).content;
 
-        assert!(content.contains("scripts/release-artifact-roundtrip-e2e.test.mjs"));
-        assert!(content.contains("create_file"));
-        assert!(!content.contains("README.md"));
-        assert!(!content.contains("workspace.read"));
+        // After item-1 removal, the `## Selected TODO` heading and its
+        // Create-only contract are inert in FakeLlm. The prompt still
+        // contains "Tool Execution:" + "workspace.read" history, so FakeLlm
+        // falls through to the generic deterministic response. The heading
+        // does not override repair feedback or drive target selection.
+        assert!(content.contains("workspace.write"));
+        assert!(!content.contains("create_file"));
+        assert!(!content.contains("scripts/release-artifact-roundtrip-e2e.test.mjs"));
     }
 
     #[test]
@@ -1498,11 +1443,13 @@ mod tests {
 
         let content = FakeLlm::complete(&request).content;
 
+        // After item-1 removal, the `## Selected TODO` heading and its
+        // Patch-only contract are inert in FakeLlm. The prompt still
+        // contains "Tool Execution:" + "workspace.read" history, so FakeLlm
+        // falls through to the generic deterministic response. The heading
+        // does not drive target selection.
         assert!(content.contains("workspace.write"));
-        assert!(content.contains("replace_file"));
-        assert!(content.contains("scripts/release-artifact-roundtrip-e2e.test.mjs"));
-        assert!(!content.contains("README.md"));
-        assert!(!content.contains("workspace.read"));
+        assert!(!content.contains("scripts/release-artifact-roundtrip-e2e.test.mjs"));
     }
 
     #[test]
@@ -1523,9 +1470,11 @@ mod tests {
 
         let content = FakeLlm::complete(&request).content;
 
-        assert!(content.contains("scripts/release-artifact-roundtrip-e2e.test.mjs"));
-        assert!(content.contains("create_file"));
-        assert!(!content.contains("README.md"));
+        // After item-1 removal, `## Selected TODO` is inert in FakeLlm.
+        // The heading does not drive target selection across messages.
+        // FakeLlm falls through to the generic deterministic response.
+        assert!(content.contains("workspace.write"));
+        assert!(!content.contains("scripts/release-artifact-roundtrip-e2e.test.mjs"));
     }
 
     #[test]

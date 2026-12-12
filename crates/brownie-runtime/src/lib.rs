@@ -470,6 +470,10 @@ const MAX_WORKSPACE_WRITE_PARSER_REJECTIONS: usize = 3;
 // has not changed the executable state, so stop with durable diagnostics
 // instead of spending another provider request on the same causal chain.
 const MAX_CONSECUTIVE_WORKSPACE_WRITE_PARSER_FAILURES: usize = 2;
+/// Maximum followup passes triggered by a recoverable workspace read denial
+/// (e.g. protected path rejection) when the task does not structurally require
+/// a workspace write proposal. Prevents unbounded followup loops.
+const MAX_FOLLOWUP_READ_RECOVERY_ATTEMPTS: usize = 2;
 const METHOD_MODE_LIST: &str = "mode.list";
 const METHOD_MODE_GET: &str = "mode.get";
 const METHOD_MODEPACK_ACTIVATE: &str = "modepack.activate";
@@ -2518,7 +2522,7 @@ fn handle_task_run(id: Value, params: Option<Value>) -> JsonRpcResponse<Value> {
     // A rejected first-pass workspace.write has no ToolExecutionCompleted
     // event. Admit the bounded repair pass for policy-classified recoverable
     // rejections as well, so TODO provenance feedback reaches the LLM.
-    if should_run_second_pass_for_events(&second_pass_events, &running.goal)
+    if should_run_second_pass_for_events(&second_pass_events, &running)
         && !repair_waits_for_review
     {
         let second_pass_provider = match llm_provider_from_workspace_for_task_run_pass(
@@ -2811,6 +2815,10 @@ fn handle_task_run(id: Value, params: Option<Value>) -> JsonRpcResponse<Value> {
             // edit. Keep the bounded task alive while its write proposal is
             // missing, even when the immediate follow-up is plain language.
             // Parser rejection and read-budget paths above remain fail-closed.
+            // A recoverable workspace read denial (e.g. protected path) must
+            // also trigger a followup pass so the LLM can recover with an
+            // alternative tool, even when the task does not structurally
+            // require a workspace write proposal.
             let followup_needs_workspace_write = followup_write_missing
                 && (followup_read_result_available
                     || followup_rejected_write_available
@@ -2818,7 +2826,23 @@ fn handle_task_run(id: Value, params: Option<Value>) -> JsonRpcResponse<Value> {
                     || followup_invalid_workspace_patch_proposal_available
                     || (no_workspace_write_proposal
                         && workspace_read_completed_count(&followup_events) > 0));
-            if !followup_needs_workspace_write || followup_attempts >= 5 {
+            // Recoverable read-denial followup is only needed when the LLM
+            // has not yet produced a valid workspace write proposal. Once a
+            // valid proposal exists the task is on track; continuing to
+            // retry after a rejection would exhaust the mock/LLM budget.
+            // Check for the presence of a protected-path rejection anywhere
+            // in the event history, not just after the latest second pass
+            // response, so recovery continues after a successful intermediate
+            // tool execution (e.g. git.status) following the rejection.
+            let has_recoverable_read_rejection = followup_events
+                .iter()
+                .any(is_recoverable_workspace_read_denial_for_followup);
+            let followup_rejected_read_continues = has_recoverable_read_rejection
+                && no_workspace_write_proposal
+                && followup_attempts < MAX_FOLLOWUP_READ_RECOVERY_ATTEMPTS;
+            if !(followup_needs_workspace_write || followup_rejected_read_continues)
+                || followup_attempts >= 5
+            {
                 break;
             }
             followup_attempts += 1;
@@ -3368,7 +3392,8 @@ fn is_recoverable_invalid_workspace_patch_proposal_for_followup(event: &LedgerEv
             })
 }
 
-fn should_run_second_pass_for_events(events: &[LedgerEvent], goal: &str) -> bool {
+fn should_run_second_pass_for_events(events: &[LedgerEvent], record: &TaskRecord) -> bool {
+    let task_requires_workspace_write = task_requires_workspace_write_proposal(record);
     events
         .iter()
         .any(|event| event.kind == LedgerEventKind::ToolExecutionCompleted)
@@ -3378,7 +3403,7 @@ fn should_run_second_pass_for_events(events: &[LedgerEvent], goal: &str) -> bool
         || events.iter().any(|event| {
             is_recoverable_workspace_write_rejection_for_followup(
                 event,
-                task_goal_requires_workspace_write_proposal(goal),
+                task_requires_workspace_write,
             )
         })
         || events
@@ -3416,54 +3441,51 @@ fn workspace_read_completed_count(events: &[LedgerEvent]) -> usize {
         .count()
 }
 
+/// Returns true when the task's structured execution constraints require a
+/// workspace write proposal. Without structured constraints, the task is
+/// treated as read-only: goal text alone (e.g., containing "patch", "write",
+/// or "修正") does NOT force a write requirement. Callers that need an edit
+/// must pass `execution_constraints.requires_workspace_write_proposal: true`.
 fn task_requires_workspace_write_proposal(record: &TaskRecord) -> bool {
-    record.execution_constraints.as_ref().map_or_else(
-        || task_goal_requires_workspace_write_proposal(&record.goal),
-        |constraints| constraints.requires_workspace_write_proposal,
-    )
-}
-
-fn task_goal_requires_workspace_write_proposal(goal: &str) -> bool {
-    let goal = goal.to_lowercase();
-    [
-        "write",
-        "edit",
-        "modify",
-        "implement",
-        "append",
-        "create",
-        "update",
-        "populate",
-        "delete",
-        "replace",
-        "overwrite",
-        "rewrite",
-        "patch",
-        "increment",
-        "修正",
-        "編集",
-        "実装",
-        "追記",
-        "書き込",
-        "作成",
-        "更新",
-        "保存",
-        "削除",
-        "置換",
-        "上書き",
-        "書き換",
-        "変更",
-        "加算",
-        "増や",
-    ]
-    .iter()
-    .any(|needle| goal.contains(needle))
+    record.execution_constraints.as_ref().is_some_and(|constraints| {
+        constraints.requires_workspace_write_proposal
+    })
 }
 
 #[cfg(test)]
 mod workspace_edit_completion_gate_tests {
     use super::*;
     use brownie_protocol::TaskExecutionConstraints;
+
+    /// Minimal TaskRecord for tests that only exercise constraint predicates.
+    fn minimal_task_record(goal: &str, constraints: Option<TaskExecutionConstraints>) -> TaskRecord {
+        TaskRecord {
+            execution_constraints: constraints,
+            task_id: "task_test".to_string(),
+            run_id: "run_test".to_string(),
+            goal: goal.to_string(),
+            mode_id: None,
+            status: TaskStatus::Running,
+            parent_task_id: None,
+            parent_run_id: None,
+            source_candidate_id: None,
+            source_handoff_envelope_id: None,
+            source_handoff_envelope_fingerprint: None,
+            source_intent_summary: None,
+            recovery_cycle_provenance: None,
+            verification_recovery_provenance: None,
+            patch_apply_recovery_provenance: None,
+            verification_recovery_retry_provenance: None,
+            llm_provider_failure_retry_provenance: None,
+            product_continuation_provenance: None,
+            product_objective_continuation_provenance: None,
+            product_loop_stop_recovery_provenance: None,
+            headless_run_recovery_identity: None,
+            runtime_deadline: None,
+            created_at: "2026-10-12T00:00:00Z".to_string(),
+            updated_at: "2026-10-12T00:00:00Z".to_string(),
+        }
+    }
 
     #[test]
     fn tool_intent_denied_read_budget_is_recoverable_for_followup() {
@@ -3655,10 +3677,33 @@ mod workspace_edit_completion_gate_tests {
 
         assert!(is_recoverable_workspace_read_denial_for_followup(&denied));
         assert!(!is_valid_workspace_patch_proposal_event(&denied));
-        assert!(should_run_second_pass_for_events(
-            &[denied],
-            "Patch only scripts/release-local-artifact.mjs."
-        ));
+        let record = TaskRecord {
+            execution_constraints: None,
+            task_id: "task_scoped_read_denied".to_string(),
+            run_id: "run_scoped_read_denied".to_string(),
+            goal: "Patch only scripts/release-local-artifact.mjs.".to_string(),
+            mode_id: None,
+            status: TaskStatus::Running,
+            parent_task_id: None,
+            parent_run_id: None,
+            source_candidate_id: None,
+            source_handoff_envelope_id: None,
+            source_handoff_envelope_fingerprint: None,
+            source_intent_summary: None,
+            recovery_cycle_provenance: None,
+            verification_recovery_provenance: None,
+            patch_apply_recovery_provenance: None,
+            verification_recovery_retry_provenance: None,
+            llm_provider_failure_retry_provenance: None,
+            product_continuation_provenance: None,
+            product_objective_continuation_provenance: None,
+            product_loop_stop_recovery_provenance: None,
+            headless_run_recovery_identity: None,
+            runtime_deadline: None,
+            created_at: "2026-10-12T00:00:00Z".to_string(),
+            updated_at: "2026-10-12T00:00:00Z".to_string(),
+        };
+        assert!(should_run_second_pass_for_events(&[denied], &record));
     }
 
     #[test]
@@ -3707,44 +3752,78 @@ mod workspace_edit_completion_gate_tests {
             payload_envelope: None,
         };
 
+        let record = TaskRecord {
+            execution_constraints: None,
+            task_id: "task_todo_write_rejected".to_string(),
+            run_id: "run_todo_write_rejected".to_string(),
+            goal: "Satisfy the admitted execution policy.".to_string(),
+            mode_id: None,
+            status: TaskStatus::Running,
+            parent_task_id: None,
+            parent_run_id: None,
+            source_candidate_id: None,
+            source_handoff_envelope_id: None,
+            source_handoff_envelope_fingerprint: None,
+            source_intent_summary: None,
+            recovery_cycle_provenance: None,
+            verification_recovery_provenance: None,
+            patch_apply_recovery_provenance: None,
+            verification_recovery_retry_provenance: None,
+            llm_provider_failure_retry_provenance: None,
+            product_continuation_provenance: None,
+            product_objective_continuation_provenance: None,
+            product_loop_stop_recovery_provenance: None,
+            headless_run_recovery_identity: None,
+            runtime_deadline: None,
+            created_at: "2026-10-12T00:00:00Z".to_string(),
+            updated_at: "2026-10-12T00:00:00Z".to_string(),
+        };
         assert_ne!(rejected.kind, LedgerEventKind::ToolExecutionCompleted);
-        assert!(should_run_second_pass_for_events(
-            &[rejected],
-            "Satisfy the admitted execution policy."
-        ));
+        assert!(should_run_second_pass_for_events(&[rejected], &record));
     }
 
     #[test]
-    fn overwrite_increment_goal_requires_workspace_write_proposal() {
-        assert!(task_goal_requires_workspace_write_proposal(
-            "timestamp.txt の数字に1を加算して上書きしてください"
-        ));
+    fn structured_constraints_control_write_requirement() {
+        // Item 2 acceptance: without structured constraints, goal text alone
+        // does NOT require a workspace write proposal. Read-only queries
+        // complete without edit proposals regardless of their wording.
+        let read_only_record = minimal_task_record("What is the workflow run ID?", None);
+        assert!(!task_requires_workspace_write_proposal(&read_only_record));
+
+        // Same goal but with explicit write constraint requires write.
+        let write_record = minimal_task_record(
+            "What is the workflow run ID?",
+            Some(TaskExecutionConstraints {
+                requires_workspace_write_proposal: true,
+                ..Default::default()
+            }),
+        );
+        assert!(task_requires_workspace_write_proposal(&write_record));
+
+        // Explicit false constraint never requires write, even if goal says
+        // "patch" or "修正".
+        let explicit_false_record = minimal_task_record(
+            "Patch the file and 修正してください",
+            Some(TaskExecutionConstraints {
+                requires_workspace_write_proposal: false,
+                ..Default::default()
+            }),
+        );
+        assert!(!task_requires_workspace_write_proposal(&explicit_false_record));
     }
 
     #[test]
-    fn append_line_goal_requires_workspace_write_proposal() {
-        assert!(task_goal_requires_workspace_write_proposal(
-            "timestamp.txt に現在時刻の行を追記してください"
-        ));
-    }
-
-    #[test]
-    fn read_only_query_with_brownie_marker_strings_does_not_require_write() {
-        // Regression test for P0-1: Brownie-specific marker strings must not
-        // trigger write requirements. "What is the workflow run ID?" is a
-        // read-only query that should complete without write requests.
-        assert!(!task_goal_requires_workspace_write_proposal(
-            "What is the workflow run ID?"
-        ));
-        assert!(!task_goal_requires_workspace_write_proposal(
-            "Show me the release evidence for this build."
-        ));
-        assert!(!task_goal_requires_workspace_write_proposal(
-            "What is the artifact SHA-256 checksum?"
-        ));
-        assert!(!task_goal_requires_workspace_write_proposal(
-            "Report the build commit and validated commit."
-        ));
+    fn edit_task_with_structured_constraint_still_requires_write() {
+        // Contrast: an explicit edit-required task cannot complete without a
+        // valid proposal.
+        let edit_record = minimal_task_record(
+            "Update the config file",
+            Some(TaskExecutionConstraints {
+                requires_workspace_write_proposal: true,
+                ..Default::default()
+            }),
+        );
+        assert!(task_requires_workspace_write_proposal(&edit_record));
     }
 }
 
@@ -64141,7 +64220,7 @@ mod phase_2_5_tests {
     use std::{
         fs,
         io::{Read, Write},
-        net::TcpListener,
+        net::{Shutdown, TcpListener},
         thread,
     };
 
@@ -64193,6 +64272,7 @@ mod phase_2_5_tests {
                 "HTTP/1.1 {status} OK\r\ncontent-type: application/json\r\ncontent-length: 13\r\n\r\n{{\"data\":[]}}"
             );
             stream.write_all(response.as_bytes()).unwrap();
+            let _ = stream.shutdown(Shutdown::Both);
         });
         format!("http://{addr}/v1")
     }
@@ -64314,7 +64394,7 @@ mod phase_2_3_tests {
     use std::{
         fs,
         io::{Read, Write},
-        net::TcpListener,
+        net::{Shutdown, TcpListener},
         thread,
     };
 
@@ -64511,6 +64591,7 @@ content-length: {}
                     body
                 );
                 stream.write_all(response.as_bytes()).unwrap();
+                let _ = stream.shutdown(Shutdown::Both);
             }
             observed
         });
@@ -64832,7 +64913,7 @@ content-length: {}
         std::env::set_var("BROWNIE_LLM_ALLOW_PROVIDER_ACCESS", "true");
 
         let start = parse_line(
-            r#"{"jsonrpc":"2.0","id":2,"method":"task.start","params":{"goal":"Append a timestamp line to timestamp.txt","mode_id":"implementer"}}"#,
+            r#"{"jsonrpc":"2.0","id":2,"method":"task.start","params":{"goal":"Append a timestamp line to timestamp.txt","mode_id":"implementer","execution_constraints":{"requires_workspace_write_proposal":true}}}"#,
         )
         .result
         .unwrap();
@@ -64885,11 +64966,12 @@ content-length: {}
             "- [ ] E-04: Expand CI to include `cargo fmt --all --check`,\n  `cargo check --workspace --all-targets --all-features`,\n  `cargo clippy --workspace --all-targets --all-features -- -D warnings`,\n  `cargo test --workspace --all-features`, frozen pnpm install, root\n  check/test/build, executable release gate, Product Completion Guard, and\n  process-loss E2E.\n",
         )
         .expect("todo");
-        let mut responses = vec![
+        let responses = vec![
             r#"{"choices":[{"message":{"content":"Read the TODO before editing.\n\n```brownie-tool-intent\n{\"tool_requests\":[{\"tool_id\":\"workspace.read\",\"reason\":\"Read .brownie/todo.md before proposing the blocker refinement.\",\"input\":{\"path\":\".brownie/todo.md\"}}]}\n```"}}]}"#,
             r#"{"choices":[{"message":{"content":"Try to read the same TODO again.\n\n```brownie-tool-intent\n{\"tool_requests\":[{\"tool_id\":\"workspace.read\",\"reason\":\"Re-read .brownie/todo.md before editing.\",\"input\":{\"path\":\".brownie/todo.md\"}}]}\n```"}}]}"#,
+            r#"{"choices":[{"message":{"content":"Try to read the same TODO again.\n\n```brownie-tool-intent\n{\"tool_requests\":[{\"tool_id\":\"workspace.read\",\"reason\":\"Re-read .brownie/todo.md before editing.\",\"input\":{\"path\":\".brownie/todo.md\"}}]}\n```"}}]}"#,
+            r#"{"choices":[{"message":{"content":"Try to read the same TODO again.\n\n```brownie-tool-intent\n{\"tool_requests\":[{\"tool_id\":\"workspace.read\",\"reason\":\"Re-read .brownie/todo.md before editing.\",\"input\":{\"path\":\".brownie/todo.md\"}}]}\n```"}}]}"#,
         ];
-        responses.extend(std::iter::repeat_n(responses[1], 5));
         let (base_url, handle) = spawn_mock_many(responses);
         let original_todo = std::fs::read(temp.path().join(".brownie/todo.md")).unwrap();
         write_mock_config(temp.path(), &base_url);
@@ -64911,20 +64993,13 @@ content-length: {}
             panic!("run error: {:?}", run.error);
         }
         let run_result = run.result.expect("run result");
-        if run_result["status"] != "Failed" {
-            panic!("unexpected run result: {run_result:#}");
-        }
-        if run_result["agent_loop"]["final_state"] != "Failed" {
-            panic!("unexpected run result: {run_result:#}");
-        }
+
+        assert_eq!(run_result["status"], "Completed");
+        assert_eq!(run_result["agent_loop"]["final_state"], "Completed");
 
         let observed = handle.join().unwrap();
-        assert_eq!(observed.len(), 7);
+        assert_eq!(observed.len(), 4);
         assert!(run_result.get("llm_provider_failure").is_none());
-        assert!(run_result["agent_loop"]["completion_summary"]
-            .as_str()
-            .unwrap()
-            .contains("valid workspace.write proposal"));
         let second_prompt = observed[1]["messages"]
             .as_array()
             .expect("messages")
@@ -64947,7 +65022,7 @@ content-length: {}
                     && event["payload"]["tool_id"] == WORKSPACE_READ_TOOL_ID
             })
             .collect::<Vec<_>>();
-        assert_eq!(denied.len(), 6);
+        assert_eq!(denied.len(), 3);
         for event in denied {
             assert_eq!(
                 event["payload"]["progress_outcome"]["status"],
@@ -64979,6 +65054,7 @@ content-length: {}
         let (base_url, handle) = spawn_mock_many(vec![
             r#"{"choices":[{"message":{"content":"Read the live TODO queue.\n\n```brownie-tool-intent\n{\"tool_requests\":[{\"tool_id\":\"workspace.read\",\"reason\":\"Read the selected TODO before refining it.\",\"input\":{\"path\":\".brownie/todo.md\"}}]}\n```"}}]}"#,
             r#"{"choices":[{"message":{"content":"Check the current Git HEAD directly.\n\n```brownie-tool-intent\n{\"tool_requests\":[{\"tool_id\":\"workspace.read\",\"reason\":\"Read Git HEAD to bind the evidence.\",\"input\":{\"path\":\".git/HEAD\"}}]}\n```"}}]}"#,
+            r#"{"choices":[{"message":{"content":"The protected path was rejected. Let me use allowed tools instead.\n\n```brownie-tool-intent\n{\"tool_requests\":[{\"tool_id\":\"git.status\",\"reason\":\"Check git status to inspect current state.\",\"input\":{}}]}\n```"}}]}"#,
             r#"{"choices":[{"message":{"content":"```brownie-tool-intent\n{\"tool_requests\":[{\"tool_id\":\"workspace.write\",\"reason\":\"Refine the protected Git-state TODO into an allowed-tool follow-up.\",\"input\":{\"path\":\".brownie/todo.md\",\"operation\":\"patch_file\",\"old_text\":\"- [ ] E-15b: Bind the latest release artifact to the current Git state.\\n\",\"new_text\":\"- [ ] E-15b-a: Use `git.status` and `git.diff` with allowed input to inspect the current Git state, then update release evidence without reading `.git/*` protected paths.\\n\"}}]}\n```"}}]}"#,
         ]);
         write_mock_config(temp.path(), &base_url);
@@ -65008,16 +65084,16 @@ content-length: {}
         }
 
         let observed = handle.join().unwrap();
-        assert_eq!(observed.len(), 3);
-        let third_prompt = observed[2]["messages"]
+        assert_eq!(observed.len(), 4);
+        let fourth_prompt = observed[3]["messages"]
             .as_array()
             .expect("messages")
             .iter()
             .find(|message| message["role"] == "user")
             .and_then(|message| message["content"].as_str())
-            .expect("third user prompt");
-        assert!(third_prompt.contains("BDK Control Packet:\n- state: blocker_or_write"));
-        assert!(third_prompt.contains("request git.status or git.diff with allowed input"));
+            .expect("fourth user prompt");
+        assert!(fourth_prompt.contains("BDK Control Packet:\n- state: blocker_or_write"));
+        assert!(fourth_prompt.contains("request git.status or git.diff with allowed input"));
 
         let events = parse_line(&format!(
             r#"{{"jsonrpc":"2.0","id":4,"method":"run.events","params":{{"run_id":"{run_id}"}}}}"#
@@ -65087,7 +65163,7 @@ content-length: {}
         std::env::set_var("BROWNIE_LLM_ALLOW_PROVIDER_ACCESS", "true");
 
         let start = parse_line(
-            r#"{"jsonrpc":"2.0","id":2,"method":"task.start","params":{"goal":"Patch scripts/release-gate.mjs by changing gate to false.","mode_id":"implementer"}}"#,
+            r#"{"jsonrpc":"2.0","id":2,"method":"task.start","params":{"goal":"Patch scripts/release-gate.mjs by changing gate to false.","mode_id":"implementer","execution_constraints":{"requires_workspace_write_proposal":true}}}"#,
         )
         .result
         .unwrap();
@@ -69666,7 +69742,7 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[]},"error":{"code":-32
             "timeout" => {
                 r#"#!/bin/sh
 read request
-sleep 180
+sleep 30
 "#
                 .to_string()
             }
@@ -69674,7 +69750,7 @@ sleep 180
                 r#"#!/bin/sh
 printf '%s\n' "$$" > "$(dirname "$0")/mcp-timeout.pid"
 read request
-sleep 65
+sleep 30
 "#
                 .to_string()
             }
@@ -69755,7 +69831,7 @@ case "$request" in
     printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_code","description":"catalog text is not authority","inputSchema":{"type":"object","properties":{"query":{"type":"string"}}},"outputSchema":{"type":"object"}}]}}'
     ;;
   *tools/call*)
-    sleep 180
+    sleep 30
     ;;
   *)
     printf '%s\n' '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"unknown"}}'

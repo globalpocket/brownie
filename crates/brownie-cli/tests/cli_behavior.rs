@@ -2798,7 +2798,7 @@ fn run_can_invoke_real_runtime_headless_drive_with_temp_workspace() {
     assert!(output.stderr.is_empty());
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(stdout.contains("run cli.run."));
-    assert!(stdout.contains("status: no_eligible_task"));
+    assert!(stdout.contains("status: task_executed"));
     assert!(stdout.contains("task: task_"));
     assert!(stdout.contains("runtime_run: run_"));
     assert!(stdout.contains("closure: complete"));

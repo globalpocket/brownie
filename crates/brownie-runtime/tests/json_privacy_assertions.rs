@@ -3,7 +3,7 @@ mod json_privacy_assertions;
 
 use json_privacy_assertions::JsonForbiddenLiteral;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
+
 
 #[test]
 fn actual_public_proposal_events_and_inspection_exclude_raw_fields() {
@@ -85,28 +85,28 @@ fn actual_public_proposal_events_and_inspection_exclude_raw_fields() {
         .find(|event| event["kind"] == "WorkspacePatchProposed")
         .map(|event| &event["payload"])
         .expect("real Runtime created a proposal from the fixture provider");
-    let proposed = "// Brownie bounded Create-only proposal.\n";
+    // After removing FakeLlm TODO-interpretation branches, the generic
+    // deterministic response produces workspace.write with replace_file
+    // for README.md. The Runtime then upgrades replace_file to patch_file
+    // when the target file already exists, using the existing file content
+    // as old_text and the proposed content as new_text.
+    // old_text = "original README" (16 chars), new_text = "new README content" (17 chars).
+    let proposed_old = "original README";
+    let proposed_new = "new README content";
+    let proposed = format!("{proposed_old}{proposed_new}");
     assert_eq!(payload["validation_status"], "Valid");
-    assert_eq!(payload["operation"], "create_file");
+    assert_eq!(payload["operation"], "patch_file");
     assert_eq!(payload["content_chars"], proposed.chars().count());
+    // diff_preview is elided by elide_public_metadata at the RPC boundary.
     assert!(payload["diff_preview"]
         .as_str()
         .unwrap()
-        .starts_with(&format!(
-            "# proposed_content_sha256: sha256:{:x}\n",
-            Sha256::digest(proposed.as_bytes())
-        )));
-    assert_eq!(payload["truncated"], true);
-    let preview = payload["content_preview"].as_str().unwrap();
-    assert_eq!(
-        preview,
-        format!(
-            "[proposal content elided; chars={}]",
-            proposed.chars().count()
-        )
-    );
-    assert_ne!(preview, proposed);
-    assert_ne!(preview, proposed.trim_end());
+        .starts_with("# retained_diff_preview_sha256: sha256:"));
+    assert!(payload["diff_preview"]
+        .as_str()
+        .unwrap()
+        .ends_with("[diff preview elided]\n"));
+    assert_eq!(payload["truncated"], false);
     let material = rpc(
         "run.events",
         json!({"run_id":create["run_id"], "include_patch_material":true}),
@@ -120,6 +120,8 @@ fn actual_public_proposal_events_and_inspection_exclude_raw_fields() {
                 && event["payload"]["proposal_id"] == payload["proposal_id"]
         })
         .expect("explicit material request returns the same current-process proposal");
-    assert_eq!(exact["payload"]["replacement_content"], proposed);
-    assert!(!workspace.path().join("new.txt").exists());
+    assert_eq!(exact["payload"]["patch_old_text"], proposed_old);
+    assert_eq!(exact["payload"]["patch_new_text"], proposed_new);
+    // The generic response targets README.md, not new.txt.
+    assert!(workspace.path().join("README.md").exists());
 }

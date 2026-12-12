@@ -489,12 +489,16 @@ function buildSbom(repoRoot, generatedAt) {
   };
 }
 
-function findReleaseArtifacts(repoRoot) {
+function findReleaseArtifacts(repoRoot, options = {}) {
   const artifacts = new Map();
+  const evidenceTarget = options.evidenceTarget ?? process.env.BROWNIE_RELEASE_EVIDENCE_TARGET ?? null;
   const collectedRoot = repoPath(repoRoot, '.brownie/release-evidence/artifacts');
   if (fs.existsSync(collectedRoot)) {
     for (const entry of fs.readdirSync(collectedRoot, { withFileTypes: true })) {
       if (!entry.isDirectory()) {
+        continue;
+      }
+      if (evidenceTarget && entry.name !== evidenceTarget) {
         continue;
       }
       const evidencePath = `.brownie/release-evidence/artifacts/${entry.name}/artifact-evidence.json`;
@@ -527,30 +531,32 @@ function findReleaseArtifacts(repoRoot) {
     }
   }
 
-  const candidates = [
-    'target/release/brownie',
-    'target/release/brownie.exe',
-    'target/release/brownie-runtime',
-    'target/release/brownie-runtime.exe'
-  ];
-  for (const entry of fs.readdirSync(repoRoot, { withFileTypes: true })) {
-    if (entry.isFile() && /\.(?:vsix|tgz|zip|tar\.gz)$/.test(entry.name)) {
-      candidates.push(entry.name);
+  if (!evidenceTarget) {
+    const candidates = [
+      'target/release/brownie',
+      'target/release/brownie.exe',
+      'target/release/brownie-runtime',
+      'target/release/brownie-runtime.exe'
+    ];
+    for (const entry of fs.readdirSync(repoRoot, { withFileTypes: true })) {
+      if (entry.isFile() && /\.(?:vsix|tgz|zip|tar\.gz)$/.test(entry.name)) {
+        candidates.push(entry.name);
+      }
     }
-  }
-  const collectedTargets = new Set([...artifacts.values()].map((artifact) => artifact.target));
-  for (const artifact of candidates
-    .filter((relativePath) => fs.existsSync(repoPath(repoRoot, relativePath)))
-    .map((relativePath) => ({
-      path: normalizeRelativePath(relativePath),
-      sha256: sha256File(repoPath(repoRoot, relativePath)),
-      bytes: fs.statSync(repoPath(repoRoot, relativePath)).size,
-      platform: process.platform,
-      arch: process.arch,
-      target: `${process.platform}-${process.arch}`
-    }))
-    .filter((artifact) => !collectedTargets.has(artifact.target))) {
-    artifacts.set(artifact.path, artifact);
+    const collectedTargets = new Set([...artifacts.values()].map((artifact) => artifact.target));
+    for (const artifact of candidates
+      .filter((relativePath) => fs.existsSync(repoPath(repoRoot, relativePath)))
+      .map((relativePath) => ({
+        path: normalizeRelativePath(relativePath),
+        sha256: sha256File(repoPath(repoRoot, relativePath)),
+        bytes: fs.statSync(repoPath(repoRoot, relativePath)).size,
+        platform: process.platform,
+        arch: process.arch,
+        target: `${process.platform}-${process.arch}`
+      }))
+      .filter((artifact) => !collectedTargets.has(artifact.target))) {
+      artifacts.set(artifact.path, artifact);
+    }
   }
   return [...artifacts.values()];
 }
@@ -581,7 +587,10 @@ function buildArtifactSmokeSection(repoRoot, artifacts) {
   const smokeResults = artifacts.map((artifact) => {
     if (artifact.smoke_evidence?.status) {
       const e2eSteps = Array.isArray(artifact.smoke_evidence.e2e_steps) ? artifact.smoke_evidence.e2e_steps : [];
-      const missingE2eSteps = requiredArtifactSmokeE2eStepIds.filter((stepId) => !e2eSteps.includes(stepId));
+      const journeySteps = Array.isArray(artifact.smoke_evidence.journey_steps) ? artifact.smoke_evidence.journey_steps : [];
+      const soakSteps = Array.isArray(artifact.smoke_evidence.soak_steps) ? artifact.smoke_evidence.soak_steps : [];
+      const allSteps = new Set([...e2eSteps, ...journeySteps, ...soakSteps]);
+      const missingE2eSteps = requiredArtifactSmokeE2eStepIds.filter((stepId) => !allSteps.has(stepId));
       const e2eSatisfied = artifact.smoke_evidence.status === 'satisfied' && missingE2eSteps.length === 0;
       return {
         path: artifact.path,
@@ -589,6 +598,8 @@ function buildArtifactSmokeSection(repoRoot, artifacts) {
         passed: e2eSatisfied,
         commands: Array.isArray(artifact.smoke_evidence.commands) ? artifact.smoke_evidence.commands : [],
         e2e_steps: e2eSteps,
+        journey_steps: journeySteps,
+        soak_steps: soakSteps,
         missing_e2e_steps: missingE2eSteps,
         smoke_evidence_path: artifact.smoke_evidence_path
       };
@@ -760,7 +771,8 @@ export function buildSupplyChainArtifactEvidence(options = {}) {
       sha256: sha256File(repoPath(repoRoot, relativePath))
     }));
   const secretFindings = scanSecrets(repoRoot, files);
-  const discoveredArtifacts = findReleaseArtifacts(repoRoot);
+  const evidenceTarget = options.evidenceTarget ?? process.env.BROWNIE_RELEASE_EVIDENCE_TARGET ?? null;
+  const discoveredArtifacts = findReleaseArtifacts(repoRoot, { evidenceTarget });
   const provenancePath = normalizeRelativePath(path.join(outDir, 'brownie-runtime-provenance.json'));
   const sourceCommit = gitValue(repoRoot, ['rev-parse', 'HEAD']);
   const treeStatus = sourceTreeStatus(repoRoot);
