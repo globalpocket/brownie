@@ -27,16 +27,17 @@
     "crates/brownie-runtime/src/tests/workspace_apply_process_recovery.rs"
   ],
   "thresholds": {
-    "lib_rs_test_line_ceiling": 54283
+    "lib_rs_test_line_ceiling": 54283,
+    "lib_rs_production_line_ceiling": 16338
   },
   "metrics": {
     "files": {
       "crates/brownie-runtime/src/lib.rs": {
-        "line_count": 70547,
+        "line_count": 70541,
         "public_items": 4,
         "private_items": 546,
         "production_line_count": 16338,
-        "test_line_count": 54209,
+        "test_line_count": 54203,
         "state_mutation_mentions": 307,
         "durable_write_mentions": 228,
         "permission_decision_mentions": 281,
