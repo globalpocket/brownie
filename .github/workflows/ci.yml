@@ -117,7 +117,7 @@ jobs:
           toolchain: stable
 
       - name: Install cargo nextest
-        uses: taiki-e/install-action@3172f2e2a98e8ed14f8d9abe9abb7665a62d1b6d # v2
+        uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
 
@@ -206,7 +206,7 @@ jobs:
           toolchain: stable
 
       - name: Install cargo nextest
-        uses: taiki-e/install-action@3172f2e2a98e8ed14f8d9abe9abb7665a62d1b6d # v2
+        uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
 
@@ -271,7 +271,7 @@ jobs:
           toolchain: stable
 
       - name: Install cargo nextest
-        uses: taiki-e/install-action@3172f2e2a98e8ed14f8d9abe9abb7665a62d1b6d # v2
+        uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
 
