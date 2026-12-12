@@ -67373,6 +67373,9 @@ content-length: {}
     #[test]
     fn mcp_stdio_tool_call_classifies_protocol_timeout_result_type_and_malformed_results() {
         let _lock = super::tests::lock_env();
+        // Use a short timeout so the call_timeout scenario (sleep 30) reliably
+        // triggers a deadline before the fake server finishes.
+        std::env::set_var("BROWNIE_MCP_TIMEOUT_MS", "5000");
         for (scenario, expected_status, expected_protocol_status) in [
             ("call_protocol_error", "ProtocolFailed", "ProtocolFailed"),
             ("call_timeout", "TimedOut", "TimedOut"),
@@ -68462,6 +68465,9 @@ content-length: {}
     #[test]
     fn mcp_tool_timeout_after_approval_records_outcome_unknown_and_blocks_reuse() {
         let _lock = super::tests::lock_env();
+        // Use a short timeout so the call_timeout scenario (sleep 30) reliably
+        // triggers a deadline before the fake server finishes.
+        std::env::set_var("BROWNIE_MCP_TIMEOUT_MS", "5000");
         let temp = tempfile::tempdir().expect("temp dir");
         let fake_server = write_fake_mcp_server(temp.path(), "call_timeout");
         write_mcp_modepack_with_tool_policy(
@@ -69162,6 +69168,9 @@ content-length: {}
     #[test]
     fn mcp_stdio_timeout_cleans_up_process_without_accumulating_children() {
         let _lock = super::tests::lock_env();
+        // Use a short timeout so the timeout_pid scenario (sleep 30) reliably
+        // triggers a deadline before the fake server finishes.
+        std::env::set_var("BROWNIE_MCP_TIMEOUT_MS", "5000");
         for attempt in 0..2 {
             let temp = tempfile::tempdir().expect("temp dir");
             let fake_server = write_fake_mcp_server(temp.path(), "timeout_pid");
