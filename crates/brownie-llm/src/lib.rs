@@ -1086,6 +1086,7 @@ fn openai_compatible_client_for_endpoint(
     let mut builder = reqwest::blocking::Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
+        .pool_max_idle_per_host(0)
         .timeout(timeout);
     builder = builder.resolve_to_addrs(host, &addrs);
     builder.build().map_err(anyhow::Error::from)

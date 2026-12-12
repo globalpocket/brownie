@@ -470,6 +470,10 @@ const MAX_WORKSPACE_WRITE_PARSER_REJECTIONS: usize = 3;
 // has not changed the executable state, so stop with durable diagnostics
 // instead of spending another provider request on the same causal chain.
 const MAX_CONSECUTIVE_WORKSPACE_WRITE_PARSER_FAILURES: usize = 2;
+/// Maximum followup passes triggered by a recoverable workspace read denial
+/// (e.g. protected path rejection) when the task does not structurally require
+/// a workspace write proposal. Prevents unbounded followup loops.
+const MAX_FOLLOWUP_READ_RECOVERY_ATTEMPTS: usize = 2;
 const METHOD_MODE_LIST: &str = "mode.list";
 const METHOD_MODE_GET: &str = "mode.get";
 const METHOD_MODEPACK_ACTIVATE: &str = "modepack.activate";
@@ -2811,6 +2815,10 @@ fn handle_task_run(id: Value, params: Option<Value>) -> JsonRpcResponse<Value> {
             // edit. Keep the bounded task alive while its write proposal is
             // missing, even when the immediate follow-up is plain language.
             // Parser rejection and read-budget paths above remain fail-closed.
+            // A recoverable workspace read denial (e.g. protected path) must
+            // also trigger a followup pass so the LLM can recover with an
+            // alternative tool, even when the task does not structurally
+            // require a workspace write proposal.
             let followup_needs_workspace_write = followup_write_missing
                 && (followup_read_result_available
                     || followup_rejected_write_available
@@ -2818,7 +2826,23 @@ fn handle_task_run(id: Value, params: Option<Value>) -> JsonRpcResponse<Value> {
                     || followup_invalid_workspace_patch_proposal_available
                     || (no_workspace_write_proposal
                         && workspace_read_completed_count(&followup_events) > 0));
-            if !followup_needs_workspace_write || followup_attempts >= 5 {
+            // Recoverable read-denial followup is only needed when the LLM
+            // has not yet produced a valid workspace write proposal. Once a
+            // valid proposal exists the task is on track; continuing to
+            // retry after a rejection would exhaust the mock/LLM budget.
+            // Check for the presence of a protected-path rejection anywhere
+            // in the event history, not just after the latest second pass
+            // response, so recovery continues after a successful intermediate
+            // tool execution (e.g. git.status) following the rejection.
+            let has_recoverable_read_rejection = followup_events
+                .iter()
+                .any(is_recoverable_workspace_read_denial_for_followup);
+            let followup_rejected_read_continues = has_recoverable_read_rejection
+                && no_workspace_write_proposal
+                && followup_attempts < MAX_FOLLOWUP_READ_RECOVERY_ATTEMPTS;
+            if !(followup_needs_workspace_write || followup_rejected_read_continues)
+                || followup_attempts >= 5
+            {
                 break;
             }
             followup_attempts += 1;
@@ -64196,7 +64220,7 @@ mod phase_2_5_tests {
     use std::{
         fs,
         io::{Read, Write},
-        net::TcpListener,
+        net::{Shutdown, TcpListener},
         thread,
     };
 
@@ -64248,6 +64272,7 @@ mod phase_2_5_tests {
                 "HTTP/1.1 {status} OK\r\ncontent-type: application/json\r\ncontent-length: 13\r\n\r\n{{\"data\":[]}}"
             );
             stream.write_all(response.as_bytes()).unwrap();
+            let _ = stream.shutdown(Shutdown::Both);
         });
         format!("http://{addr}/v1")
     }
@@ -64369,7 +64394,7 @@ mod phase_2_3_tests {
     use std::{
         fs,
         io::{Read, Write},
-        net::TcpListener,
+        net::{Shutdown, TcpListener},
         thread,
     };
 
@@ -64566,6 +64591,7 @@ content-length: {}
                     body
                 );
                 stream.write_all(response.as_bytes()).unwrap();
+                let _ = stream.shutdown(Shutdown::Both);
             }
             observed
         });
