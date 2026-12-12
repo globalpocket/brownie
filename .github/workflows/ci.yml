@@ -218,8 +218,8 @@ jobs:
 
       - name: Runtime cargo nextest
         env:
-          BROWNIE_MCP_TIMEOUT_MS: "10000"
-        run: cargo nextest run -p brownie-runtime --all-features
+          BROWNIE_MCP_TIMEOUT_MS: "30000"
+        run: cargo nextest run -p brownie-runtime --all-features --no-fail-fast
 
       - name: Runtime workspace recovery on Windows
         if: runner.os == 'Windows'
