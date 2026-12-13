@@ -69136,6 +69136,7 @@ content-length: {}
     #[test]
     fn mcp_catalog_fails_closed_for_duplicate_schema_error_timeout_and_process_failure() {
         let _lock = super::tests::lock_env();
+        std::env::set_var("BROWNIE_MCP_TIMEOUT_MS", "5000");
         for scenario in [
             "duplicate",
             "malformed_schema",
