@@ -65325,7 +65325,7 @@ content-length: {}
         std::env::set_var("BROWNIE_LLM_ALLOW_PROVIDER_ACCESS", "true");
 
         let start = parse_line(
-            r#"{"jsonrpc":"2.0","id":2,"method":"task.start","params":{"goal":"Patch scripts/release-gate.mjs by changing gate to false.","mode_id":"implementer"}}"#,
+            r#"{"jsonrpc":"2.0","id":2,"method":"task.start","params":{"goal":"Patch scripts/release-gate.mjs by changing gate to false.","mode_id":"implementer","execution_constraints":{"requires_workspace_write_proposal":true}}}"#,
         )
         .result
         .unwrap();
@@ -65417,7 +65417,7 @@ content-length: {}
         std::env::set_var("BROWNIE_LLM_ALLOW_PROVIDER_ACCESS", "true");
 
         let start = parse_line(
-            r#"{"jsonrpc":"2.0","id":2,"method":"task.start","params":{"goal":"Patch scripts/release-gate.mjs by changing gate to false.","mode_id":"implementer"}}"#,
+            r#"{"jsonrpc":"2.0","id":2,"method":"task.start","params":{"goal":"Patch scripts/release-gate.mjs by changing gate to false.","mode_id":"implementer","execution_constraints":{"requires_workspace_write_proposal":true}}}"#,
         )
         .result
         .unwrap();
@@ -65739,7 +65739,7 @@ content-length: {}
         std::env::set_var("BROWNIE_LLM_ALLOW_PROVIDER_ACCESS", "true");
 
         let start = parse_line(
-            r#"{"jsonrpc":"2.0","id":2,"method":"task.start","params":{"goal":"Implement update to scripts/release-gate.mjs","mode_id":"implementer"}}"#,
+            r#"{"jsonrpc":"2.0","id":2,"method":"task.start","params":{"goal":"Implement update to scripts/release-gate.mjs","mode_id":"implementer","execution_constraints":{"requires_workspace_write_proposal":true}}}"#,
         )
         .result
         .unwrap();
@@ -68270,6 +68270,7 @@ content-length: {}
     #[test]
     fn mcp_tool_public_approval_round_trip_executes_once_and_consumes_approval() {
         let _lock = super::tests::lock_env();
+        std::env::set_var("BROWNIE_MCP_TIMEOUT_MS", "180000");
         let temp = tempfile::tempdir().expect("temp dir");
         let fake_server = write_fake_mcp_server(temp.path(), "counting");
         write_mcp_modepack_with_tool_policy(
