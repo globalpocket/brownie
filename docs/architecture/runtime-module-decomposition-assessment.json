@@ -33,10 +33,10 @@
   "metrics": {
     "files": {
       "crates/brownie-runtime/src/lib.rs": {
-        "line_count": 70556,
+        "line_count": 70561,
         "public_items": 4,
         "private_items": 546,
-        "production_line_count": 16338,
+        "production_line_count": 16343,
         "test_line_count": 54218,
         "state_mutation_mentions": 307,
         "durable_write_mentions": 228,
@@ -63,7 +63,7 @@
         "diagnostics_mentions": 0
       },
       "crates/brownie-runtime/src/controlled_tool_execution.rs": {
-        "line_count": 6396,
+        "line_count": 6399,
         "public_items": 69,
         "private_items": 62,
         "state_mutation_mentions": 48,
