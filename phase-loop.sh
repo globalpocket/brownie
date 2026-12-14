@@ -10634,11 +10634,13 @@ if not current_todo_id:
     print("identity_mismatch:no_current_todo_id")
     sys.exit(0)
 
-# If todo_id changed, the budget is for a different TODO. This is NOT
-# an error, but the caller must not treat it as "fresh budget". Return
-# a sentinel that signals "different TODO".
+# If todo_id changed, the budget belongs to a previous TODO (e.g. the
+# previous TODO completed and a new one was claimed).  The stale budget
+# must NOT permanently block the new TODO: signal "stale budget" so the
+# caller treats it as a fresh budget.  The decrement path re-initializes
+# the budget file for the current TODO.
 if budget_todo_id != current_todo_id:
-    print(f"different_todo:{budget_todo_id}!={current_todo_id}")
+    print(f"stale_todo:{budget_todo_id}!={current_todo_id}")
     sys.exit(0)
 
 # Budget matches current TODO. Return remaining count.
@@ -10693,12 +10695,12 @@ except Exception:
 if budget and not budget.get("todo_id"):
     sys.exit(1)
 
-# If budget exists and todo_id matches, decrement.
-# If budget exists and todo_id differs, this is a different TODO. Do NOT reset.
-# The caller should have checked get_repair_retry_budget_remaining first.
+# If budget exists and todo_id differs, the budget belongs to a previous
+# TODO (for example the previous TODO completed and a new one was
+# claimed).  Re-initialize the budget for the current TODO instead of
+# failing permanently; the stale budget must not block the new TODO.
 if budget and budget.get("todo_id") != todo_id:
-    # Different TODO. This is an error condition; do not reset budget.
-    sys.exit(1)
+    budget = {}
 
 # Initialize or decrement.
 # First initialization sets remaining=9, so exactly 10 retries are allowed
@@ -23147,11 +23149,17 @@ supervise() {
       pre_dispatch_budget="$(get_repair_retry_budget_remaining)"
       # Handle sentinel string returns from get_repair_retry_budget_remaining.
       case "$pre_dispatch_budget" in
-        corrupt:*|claim_missing|identity_mismatch:*|different_todo:*)
+        corrupt:*|claim_missing|identity_mismatch:*)
           # Permanent failure: corrupt budget, missing claim, or identity mismatch.
           printf '%s repair_retry_budget_permanent_error pre_dispatch value=%s\n' "$(now_utc)" "$pre_dispatch_budget" >> "$SUPERVISOR_LOG"
           write_status "blocked" "Repair retry budget unavailable: $pre_dispatch_budget" "" "76" "$CONSECUTIVE_FAILURES"
           exit 76
+          ;;
+        stale_todo:*)
+          # Budget belongs to a previous TODO; the current TODO gets a
+          # fresh budget.  Not a failure — proceed to dispatch.  The
+          # decrement path re-initializes the budget file on first use.
+          printf '%s repair_retry_budget_stale_todo_pre_dispatch value=%s\n' "$(now_utc)" "$pre_dispatch_budget" >> "$SUPERVISOR_LOG"
           ;;
         0)
           printf '%s repair_retry_budget_exhausted_pre_dispatch exit_code=76 budget_remaining=0\n' "$(now_utc)" >> "$SUPERVISOR_LOG"
@@ -23197,11 +23205,17 @@ supervise() {
         budget_remaining="$(get_repair_retry_budget_remaining)"
         # Handle sentinel string returns from get_repair_retry_budget_remaining.
         case "$budget_remaining" in
-          corrupt:*|claim_missing|identity_mismatch:*|different_todo:*)
+          corrupt:*|claim_missing|identity_mismatch:*)
             # Permanent failure: corrupt budget, missing claim, or identity mismatch.
             printf '%s repair_retry_budget_permanent_error run_status=%s value=%s\n' "$(now_utc)" "$run_status" "$budget_remaining" >> "$SUPERVISOR_LOG"
             write_status "blocked" "Repair retry budget unavailable: $budget_remaining" "" "76" "$CONSECUTIVE_FAILURES"
             exit 76
+            ;;
+          stale_todo:*)
+            # Budget belongs to a previous TODO; the current TODO gets a
+            # fresh budget.  decrement_repair_retry_budget below
+            # re-initializes the budget file for the current TODO.
+            printf '%s repair_retry_budget_stale_todo run_status=%s value=%s\n' "$(now_utc)" "$run_status" "$budget_remaining" >> "$SUPERVISOR_LOG"
             ;;
           0)
             printf '%s repair_retry_budget_exhausted run_status=%s budget_remaining=0\n' "$(now_utc)" "$run_status" >> "$SUPERVISOR_LOG"

@@ -35,6 +35,7 @@ function runSupervisorRepair(t, {
   runtimeBody,
   maxIterations = 15,
   claimId = "test-claim-001",
+  claimTodoId = "T-001",
 } = {}) {
   const cwd = mkdtempSync(join(tmpdir(), "brownie-supervisor-repair-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
@@ -44,7 +45,7 @@ function runSupervisorRepair(t, {
 
   // Write a claim file so get_repair_retry_budget_remaining can scope to it.
   // Budget is scoped to todo_id (stable across claims), NOT claim_id.
-  const claimData = { claim_id: claimId, selected_todo: "T-001", todo_id: "T-001" };
+  const claimData = { claim_id: claimId, selected_todo: claimTodoId, todo_id: claimTodoId };
   writeFileSync(join(cwd, "todo-claims", "current.json"), JSON.stringify(claimData), "utf8");
 
   if (budgetSeed) {
@@ -416,4 +417,54 @@ supervise
     assert.ok(budget2.remaining <= budget.remaining,
       `expected budget to not increase: first=${budget.remaining}, second=${budget2.remaining}`);
   }
+});
+// ── Test 5: stale budget from a previous TODO must not block a new TODO ──
+// Regression for the review finding: TODO A exhausts its repair budget,
+// A completes, TODO B is claimed, and the leftover budget file (scoped to
+// A) must NOT permanently block the supervisor with exit 76.  The stale
+// budget is treated as fresh: the loop proceeds and the decrement path
+// re-initializes the budget for the current TODO.
+test("repair path: stale budget from previous TODO is re-initialized, not permanent", (t) => {
+  const result = runSupervisorRepair(t, {
+    retryCap: 3,
+    feedbackMatch: true,
+    // Budget belongs to a previous TODO (T-000) and is fully exhausted.
+    budgetSeed: {
+      schema_version: 2,
+      todo_id: "T-000",
+      remaining: 0,
+      created_at: "fixture",
+    },
+    // Current claim is for a different TODO (T-001).
+    claimTodoId: "T-001",
+    runtimeBody: `
+  local count
+  count="$(cat "$COUNTER_FILE")"
+  if [ "$count" -eq 1 ]; then
+    printf 'new_todo_first_attempt_exit76\\n'
+    return 76
+  else
+    printf 'new_todo_second_attempt_success\\n'
+    touch unused-stop
+    return 0
+  fi
+`,
+    maxIterations: 10,
+  });
+  // The supervisor must not treat the stale budget as a permanent failure.
+  assert.doesNotMatch(result.log, /repair_retry_budget_permanent_error/,
+    "stale budget from a previous TODO must not be a permanent error");
+  assert.doesNotMatch(result.log, /repair_retry_budget_exhausted/,
+    "stale budget from a previous TODO must not count as exhausted");
+  assert.notEqual(result.status, 76, "supervisor must not exit 76 on a stale budget");
+  // The stale budget must have been detected and logged as such.
+  assert.match(result.log, /repair_retry_budget_stale_todo/,
+    "expected stale-todo budget detection in supervisor log");
+  // The repair retry must have been scheduled and the budget re-initialized
+  // for the current TODO (T-001), not left scoped to T-000.
+  assert.match(result.log, /repair_feedback_retry_scheduled/,
+    "expected repair_feedback_retry_scheduled in supervisor log");
+  assert.ok(result.budget, "expected the budget file to exist after the repair retry");
+  assert.equal(result.budget.todo_id, "T-001",
+    `expected budget re-initialized for current TODO, got todo_id=${result.budget?.todo_id}`);
 });
