@@ -20237,7 +20237,7 @@ modes:
 
     #[test]
     fn approved_git_status_intent_executes_through_controlled_evidence() {
-        
+        let _guard = lock_env();
         let temp = tempfile::tempdir().expect("tempdir");
         let init = std::process::Command::new("git")
             .arg("-C")
@@ -20334,7 +20334,7 @@ modes:
 
     #[test]
     fn approved_git_commit_intent_executes_with_sanitized_replay_evidence() {
-        
+        let _guard = lock_env();
         let temp = tempfile::tempdir().expect("tempdir");
         let init = std::process::Command::new("git")
             .arg("-C")
@@ -20591,7 +20591,7 @@ modes:
 
     #[test]
     fn tool_execute_controlled_cargo_test_returns_honest_safety_metadata() {
-        
+        let _guard = lock_env();
         if cfg!(windows) {
             eprintln!(
                 "SKIPPED: cargo-fixture test requires the Rust toolchain (cargo) to be \
@@ -21149,7 +21149,7 @@ modes:
 
     #[test]
     fn task_run_executes_controlled_cargo_test_and_records_bounded_metadata() {
-        
+        let _guard = lock_env();
         if cfg!(windows) {
             eprintln!(
                 "SKIPPED: cargo-fixture test requires the Rust toolchain (cargo) to be \
@@ -21250,7 +21250,7 @@ modes:
 
     #[test]
     fn task_run_fails_when_required_cargo_test_verifier_fails_with_bounded_diagnostics() {
-        
+        let _guard = lock_env();
         if cfg!(windows) {
             eprintln!(
                 "SKIPPED: cargo-fixture test requires the Rust toolchain (cargo) to be \
@@ -26693,7 +26693,7 @@ modes:
 
     #[test]
     fn headless_run_drive_finalizes_complete_closure_once_and_replays() {
-        
+        let _guard = lock_env();
         let temp = tempfile::tempdir().expect("tempdir");
         let store = BrownieStore::new(temp.path());
         let task = store
@@ -47325,7 +47325,7 @@ modes:
 
     #[test]
     fn patch_file_proposal_rejects_overlapping_multi_hunk_context_without_writing() {
-        
+        let _guard = lock_env();
         let temp = tempfile::tempdir().expect("tempdir");
         std::fs::write(temp.path().join("README.md"), "alpha\nbeta\ngamma\n")
             .expect("write readme");
@@ -47355,7 +47355,7 @@ modes:
 
     #[test]
     fn patch_file_proposal_accepts_unified_diff_content_as_bounded_hunk() {
-        
+        let _guard = lock_env();
         let temp = tempfile::tempdir().expect("tempdir");
         std::fs::write(temp.path().join("README.md"), "alpha\nbeta\ngamma\n")
             .expect("write readme");
@@ -47380,7 +47380,7 @@ modes:
 
     #[test]
     fn patch_file_proposal_rejects_function_signature_only_replacement() {
-        
+        let _guard = lock_env();
         let temp = tempfile::tempdir().expect("tempdir");
         std::fs::write(
             temp.path().join("script.mjs"),
@@ -47412,7 +47412,7 @@ modes:
 
     #[test]
     fn patch_file_proposal_rejects_duplicate_context_without_writing() {
-        
+        let _guard = lock_env();
         let temp = tempfile::tempdir().expect("tempdir");
         std::fs::write(temp.path().join("README.md"), "alpha\nbeta\nbeta\ngamma\n")
             .expect("write readme");
@@ -47441,7 +47441,7 @@ modes:
 
     #[test]
     fn duplicate_todo_repair_requires_explicit_occurrence_instead_of_goal_inference() {
-        
+        let _guard = lock_env();
         let temp = tempfile::tempdir().expect("tempdir");
         std::fs::create_dir_all(temp.path().join(".brownie")).expect("mkdir brownie");
         let duplicate_block = "- [ ] E-15d-soak-section-guard: Patch only `scripts/guard-runtime-operational-evidence.test.mjs`\n  Route: implementation.\n";
@@ -47494,7 +47494,7 @@ modes:
 
     #[test]
     fn disambiguates_patch_file_status_hunk_with_selected_json_object_id() {
-        
+        let _guard = lock_env();
         let temp = tempfile::tempdir().expect("tempdir");
         std::fs::create_dir_all(temp.path().join("docs/architecture")).expect("mkdir docs");
         std::fs::write(
@@ -47539,7 +47539,7 @@ modes:
 
     #[test]
     fn disambiguates_unindented_status_hunk_with_plain_selected_json_object_id() {
-        
+        let _guard = lock_env();
         let temp = tempfile::tempdir().expect("tempdir");
         std::fs::create_dir_all(temp.path().join("docs/architecture")).expect("mkdir docs");
         std::fs::write(
@@ -47580,7 +47580,7 @@ modes:
 
     #[test]
     fn disambiguates_status_hunk_when_duplicate_status_exists_outside_selected_object() {
-        
+        let _guard = lock_env();
         let temp = tempfile::tempdir().expect("tempdir");
         std::fs::create_dir_all(temp.path().join("docs/architecture")).expect("mkdir docs");
         std::fs::write(
@@ -47625,7 +47625,7 @@ modes:
 
     #[test]
     fn disambiguates_minified_object_status_hunk_with_selected_json_object_id() {
-        
+        let _guard = lock_env();
         let temp = tempfile::tempdir().expect("tempdir");
         std::fs::create_dir_all(temp.path().join("docs/architecture")).expect("mkdir docs");
         std::fs::write(
@@ -47666,7 +47666,7 @@ modes:
 
     #[test]
     fn does_not_disambiguate_minified_status_hunk_with_additional_semantic_change() {
-        
+        let _guard = lock_env();
         let temp = tempfile::tempdir().expect("tempdir");
         std::fs::create_dir_all(temp.path().join("docs/architecture")).expect("mkdir docs");
         std::fs::write(
@@ -47708,7 +47708,7 @@ modes:
 
     #[test]
     fn normalizes_json_line_block_patch_when_only_indentation_differs() {
-        
+        let _guard = lock_env();
         let temp = tempfile::tempdir().expect("tempdir");
         std::fs::create_dir_all(temp.path().join("docs/architecture")).expect("mkdir docs");
         std::fs::write(
@@ -47751,7 +47751,7 @@ modes:
 
     #[test]
     fn does_not_normalize_indentation_patch_for_non_json_target() {
-        
+        let _guard = lock_env();
         let temp = tempfile::tempdir().expect("tempdir");
         std::fs::write(
             temp.path().join("script.py"),
@@ -47786,7 +47786,7 @@ modes:
 
     #[test]
     fn disambiguates_incomplete_status_hunk_with_trailing_space_using_selected_json_object_id() {
-        
+        let _guard = lock_env();
         let temp = tempfile::tempdir().expect("tempdir");
         std::fs::create_dir_all(temp.path().join("docs/architecture")).expect("mkdir docs");
         std::fs::write(
@@ -47827,7 +47827,7 @@ modes:
 
     #[test]
     fn patch_file_proposal_rejects_partial_word_context_without_writing() {
-        
+        let _guard = lock_env();
         let temp = tempfile::tempdir().expect("tempdir");
         std::fs::write(
             temp.path().join("README.md"),
@@ -47859,7 +47859,7 @@ modes:
 
     #[test]
     fn patch_file_proposal_rejects_trailing_whitespace_without_writing() {
-        
+        let _guard = lock_env();
         let temp = tempfile::tempdir().expect("tempdir");
         std::fs::write(temp.path().join("README.md"), "alpha\nbeta\ngamma\n")
             .expect("write readme");
@@ -47888,7 +47888,7 @@ modes:
 
     #[test]
     fn replace_file_proposal_rejects_trailing_whitespace_without_writing() {
-        
+        let _guard = lock_env();
         let temp = tempfile::tempdir().expect("tempdir");
         std::fs::write(temp.path().join("README.md"), "old\n").expect("write readme");
         let store = BrownieStore::new(temp.path());
