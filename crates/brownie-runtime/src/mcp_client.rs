@@ -22,7 +22,7 @@ pub const MCP_PROTOCOL_VERSION: &str = "2026-07-28";
 // fake MCP test servers are PowerShell scripts that need several seconds to
 // start. Timeout scenarios sleep past this budget so the deadline still
 // fires. Override with BROWNIE_MCP_TIMEOUT_MS for faster test runs.
-fn mcp_stdio_timeout_ms() -> u64 {
+pub(super) fn mcp_stdio_timeout_ms() -> u64 {
     std::env::var("BROWNIE_MCP_TIMEOUT_MS")
         .ok()
         .and_then(|v| v.parse().ok())

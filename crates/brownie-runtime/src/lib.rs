@@ -69170,9 +69170,11 @@ content-length: {}
     #[test]
     fn mcp_stdio_timeout_cleans_up_process_without_accumulating_children() {
         let _lock = super::tests::lock_env();
-        // Use a short timeout so the timeout_pid scenario (sleep 30) reliably
-        // triggers a deadline before the fake server finishes.
-        std::env::set_var("BROWNIE_MCP_TIMEOUT_MS", "5000");
+        // Use a timeout long enough to absorb PowerShell cold start on Windows
+        // CI (the ps1 timeout_pid server writes its pid only after the first
+        // stdin read), yet short enough that the deadline fires well before
+        // the fake server's sleep expires.
+        std::env::set_var("BROWNIE_MCP_TIMEOUT_MS", "30000");
         for attempt in 0..2 {
             let temp = tempfile::tempdir().expect("temp dir");
             let fake_server = write_fake_mcp_server(temp.path(), "timeout_pid");
@@ -69761,7 +69763,9 @@ sleep 30
                 r#"#!/bin/sh
 printf '%s\n' "$$" > "$(dirname "$0")/mcp-timeout.pid"
 read request
-sleep 30
+# Sleep well past the pid test's 30s deadline so the client timeout (not a
+# natural exit) is what reaps the process.
+sleep 90
 "#
                 .to_string()
             }

@@ -6,9 +6,14 @@ use anyhow::{bail, Context};
 use std::io;
 #[cfg(unix)]
 use std::os::unix::io::AsRawFd;
-use std::{fs, io::Write, thread, time::Duration};
+use std::{fs, io::Write, thread, time::Duration, time::Instant};
 
-const MCP_APPROVAL_CLAIM_LOCK_RETRIES: usize = 120;
+// The loser of a concurrent same-approval race must outwait the winner's MCP
+// call, which is bounded by the stdio deadline (mcp_stdio_timeout_ms) plus
+// process startup on slow Windows CI runners. A fixed retry count raced that
+// budget; derive the wait from the deadline instead, with a margin for
+// scheduling and startup overhead.
+const MCP_APPROVAL_CLAIM_LOCK_MARGIN: Duration = Duration::from_secs(60);
 const MCP_APPROVAL_CLAIM_LOCK_SLEEP: Duration = Duration::from_millis(50);
 
 // Keep workspace-read presentation next to the controlled execution boundary:
@@ -1265,18 +1270,23 @@ fn acquire_mcp_tool_approval_claim_lock(
     record: &TaskRecord,
     approval_binding: &Value,
 ) -> anyhow::Result<McpToolApprovalClaimLock> {
-    for _ in 0..MCP_APPROVAL_CLAIM_LOCK_RETRIES {
+    let deadline = Instant::now()
+        + Duration::from_millis(super::mcp_client::mcp_stdio_timeout_ms())
+        + MCP_APPROVAL_CLAIM_LOCK_MARGIN;
+    loop {
         if let Some(lock) =
             try_acquire_mcp_tool_approval_claim_lock(store, record, approval_binding)?
         {
             return Ok(lock);
         }
+        if Instant::now() >= deadline {
+            bail!(
+                "failed to acquire MCP approval claim lock for {}",
+                record.run_id
+            );
+        }
         thread::sleep(MCP_APPROVAL_CLAIM_LOCK_SLEEP);
     }
-    bail!(
-        "failed to acquire MCP approval claim lock for {}",
-        record.run_id
-    )
 }
 
 fn try_acquire_mcp_tool_approval_claim_lock(
