@@ -227,7 +227,7 @@ jobs:
           $registered = cargo test -p brownie-runtime --all-features --lib -- --list
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           foreach ($test in $tests) {
-            if ($registered -notcontains $test) {
+            if ($registered -cnotcontains "${test}: test") {
               throw "Required Windows recovery test is missing: $test"
             }
             $output = cargo test -p brownie-runtime --all-features --lib -- $test
