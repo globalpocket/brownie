@@ -200,11 +200,6 @@ jobs:
         with:
           toolchain: stable
 
-      - name: Install cargo-nextest
-        uses: taiki-e/install-action@v2
-        with:
-          tool: nextest
-
       - name: Cargo check
         run: cargo check --workspace --all-targets --all-features
 
@@ -214,7 +209,7 @@ jobs:
       - name: Runtime cargo test
         env:
           BROWNIE_MCP_TIMEOUT_MS: "180000"
-        run: cargo nextest run -p brownie-runtime --all-features --no-fail-fast
+        run: cargo test -p brownie-runtime --all-features
 
       - name: Runtime workspace recovery on Windows
         if: runner.os == 'Windows'
