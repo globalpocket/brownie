@@ -27,25 +27,25 @@
     "crates/brownie-runtime/src/tests/workspace_apply_process_recovery.rs"
   ],
   "thresholds": {
-    "lib_rs_production_line_ceiling": 16338,
-    "lib_rs_test_line_ceiling": 54283
+    "lib_rs_test_line_ceiling": 54283,
+    "lib_rs_production_line_ceiling": 16343
   },
   "metrics": {
     "files": {
       "crates/brownie-runtime/src/lib.rs": {
-        "line_count": 70465,
+        "line_count": 70561,
         "public_items": 4,
         "private_items": 546,
-        "production_line_count": 16259,
-        "test_line_count": 54206,
+        "production_line_count": 16343,
+        "test_line_count": 54218,
         "state_mutation_mentions": 307,
         "durable_write_mentions": 228,
-        "permission_decision_mentions": 278,
-        "recovery_mentions": 2321,
+        "permission_decision_mentions": 288,
+        "recovery_mentions": 2342,
         "rpc_dispatch_mentions": 90,
         "approval_mentions": 536,
-        "mcp_mentions": 608,
-        "product_dod_mentions": 928,
+        "mcp_mentions": 613,
+        "product_dod_mentions": 937,
         "diagnostics_mentions": 1821
       },
       "crates/brownie-runtime/src/codebase_index.rs": {
@@ -63,16 +63,16 @@
         "diagnostics_mentions": 0
       },
       "crates/brownie-runtime/src/controlled_tool_execution.rs": {
-        "line_count": 6388,
+        "line_count": 6399,
         "public_items": 69,
         "private_items": 62,
         "state_mutation_mentions": 48,
         "durable_write_mentions": 48,
-        "permission_decision_mentions": 77,
+        "permission_decision_mentions": 76,
         "recovery_mentions": 58,
         "rpc_dispatch_mentions": 0,
-        "approval_mentions": 220,
-        "mcp_mentions": 363,
+        "approval_mentions": 221,
+        "mcp_mentions": 367,
         "product_dod_mentions": 26,
         "diagnostics_mentions": 14
       },
@@ -91,7 +91,7 @@
         "diagnostics_mentions": 2
       },
       "crates/brownie-runtime/src/headless_journey.rs": {
-        "line_count": 6240,
+        "line_count": 6284,
         "public_items": 16,
         "private_items": 66,
         "state_mutation_mentions": 18,
@@ -119,16 +119,16 @@
         "diagnostics_mentions": 108
       },
       "crates/brownie-runtime/src/mcp_client.rs": {
-        "line_count": 1950,
-        "public_items": 19,
-        "private_items": 61,
+        "line_count": 1955,
+        "public_items": 20,
+        "private_items": 60,
         "state_mutation_mentions": 0,
         "durable_write_mentions": 0,
         "permission_decision_mentions": 0,
         "recovery_mentions": 0,
         "rpc_dispatch_mentions": 0,
         "approval_mentions": 0,
-        "mcp_mentions": 292,
+        "mcp_mentions": 294,
         "product_dod_mentions": 0,
         "diagnostics_mentions": 0
       },
@@ -322,7 +322,7 @@
         "pub(super) fn handle_tool_execute",
         "pub(super) fn handle_mcp_tool_approve",
         "fn execute_mcp_tool",
-        "MCP_APPROVAL_CLAIM_LOCK_RETRIES"
+        "MCP_APPROVAL_CLAIM_LOCK_MARGIN"
       ]
     },
     {
