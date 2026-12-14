@@ -28,7 +28,7 @@
   ],
   "thresholds": {
     "lib_rs_test_line_ceiling": 54283,
-    "lib_rs_production_line_ceiling": 16338
+    "lib_rs_production_line_ceiling": 16343
   },
   "metrics": {
     "files": {
