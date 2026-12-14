@@ -230,11 +230,11 @@ jobs:
             if ($registered -cnotcontains "${test}: test") {
               throw "Required Windows recovery test is missing: $test"
             }
-            $output = cargo test -p brownie-runtime --all-features --lib -- $test
+            $output = cargo test -p brownie-runtime --all-features --lib $test -- --exact
             $testExit = $LASTEXITCODE
             $output | Write-Output
             if ($testExit -ne 0) { exit $testExit }
-            if ($output -notmatch "test result: ok") {
+            if ($output -cnotcontains "test $test ... ok") {
               throw "Required Windows recovery test did not report a pass: $test"
             }
           }
