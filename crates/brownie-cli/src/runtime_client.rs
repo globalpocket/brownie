@@ -910,10 +910,7 @@ impl RuntimeClient {
         // downstream consumers see the actual task execution outcome
         // rather than the NoEligibleTask from the finalization route.
         let mut finalized = finalized_route;
-        if let (Some(orig_obj), Some(fin_obj)) = (
-            result.as_object(),
-            finalized.as_object_mut(),
-        ) {
+        if let (Some(orig_obj), Some(fin_obj)) = (result.as_object(), finalized.as_object_mut()) {
             if let Some(status) = orig_obj.get("status") {
                 fin_obj.insert("status".to_string(), status.clone());
             }

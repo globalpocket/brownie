@@ -5743,7 +5743,10 @@ mod mcp_approval_lock_tests {
                 requires_workspace_write_proposal: requires_write,
                 ..Default::default()
             });
-            assert_eq!(task_requires_workspace_write_proposal(&record), requires_write);
+            assert_eq!(
+                task_requires_workspace_write_proposal(&record),
+                requires_write
+            );
             let input = json!({"path":"notes.txt"});
             assert!(
                 workspace_read_intent_runtime_rejection_reason(&store, &record, &input)

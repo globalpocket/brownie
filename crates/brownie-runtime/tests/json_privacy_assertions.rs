@@ -4,7 +4,6 @@ mod json_privacy_assertions;
 use json_privacy_assertions::JsonForbiddenLiteral;
 use serde_json::{json, Value};
 
-
 #[test]
 fn actual_public_proposal_events_and_inspection_exclude_raw_fields() {
     struct Environment(Vec<(std::ffi::OsString, std::ffi::OsString)>);

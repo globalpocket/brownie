@@ -704,8 +704,6 @@ impl FakeLlm {
     }
 }
 
-
-
 fn extract_agentmodes_orchestrated_coding_mode_id(prompt_text: &str) -> Option<String> {
     let marker = "AGENTMODES_ORCHESTRATED_CODING_E2E_MODE=";
     let start = prompt_text.find(marker)? + marker.len();

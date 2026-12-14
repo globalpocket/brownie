@@ -2522,8 +2522,7 @@ fn handle_task_run(id: Value, params: Option<Value>) -> JsonRpcResponse<Value> {
     // A rejected first-pass workspace.write has no ToolExecutionCompleted
     // event. Admit the bounded repair pass for policy-classified recoverable
     // rejections as well, so TODO provenance feedback reaches the LLM.
-    if should_run_second_pass_for_events(&second_pass_events, &running)
-        && !repair_waits_for_review
+    if should_run_second_pass_for_events(&second_pass_events, &running) && !repair_waits_for_review
     {
         let second_pass_provider = match llm_provider_from_workspace_for_task_run_pass(
             store.workspace_root(),
@@ -3447,9 +3446,10 @@ fn workspace_read_completed_count(events: &[LedgerEvent]) -> usize {
 /// or "修正") does NOT force a write requirement. Callers that need an edit
 /// must pass `execution_constraints.requires_workspace_write_proposal: true`.
 fn task_requires_workspace_write_proposal(record: &TaskRecord) -> bool {
-    record.execution_constraints.as_ref().is_some_and(|constraints| {
-        constraints.requires_workspace_write_proposal
-    })
+    record
+        .execution_constraints
+        .as_ref()
+        .is_some_and(|constraints| constraints.requires_workspace_write_proposal)
 }
 
 #[cfg(test)]
@@ -3458,7 +3458,10 @@ mod workspace_edit_completion_gate_tests {
     use brownie_protocol::TaskExecutionConstraints;
 
     /// Minimal TaskRecord for tests that only exercise constraint predicates.
-    fn minimal_task_record(goal: &str, constraints: Option<TaskExecutionConstraints>) -> TaskRecord {
+    fn minimal_task_record(
+        goal: &str,
+        constraints: Option<TaskExecutionConstraints>,
+    ) -> TaskRecord {
         TaskRecord {
             execution_constraints: constraints,
             task_id: "task_test".to_string(),
@@ -3809,7 +3812,9 @@ mod workspace_edit_completion_gate_tests {
                 ..Default::default()
             }),
         );
-        assert!(!task_requires_workspace_write_proposal(&explicit_false_record));
+        assert!(!task_requires_workspace_write_proposal(
+            &explicit_false_record
+        ));
     }
 
     #[test]
