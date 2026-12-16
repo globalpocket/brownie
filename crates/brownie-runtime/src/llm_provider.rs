@@ -332,7 +332,7 @@ pub fn llm_provider_status_from_workspace(
     if let Some(config) = config {
         return status_from_config(&config);
     }
-    Ok(default_fake_status())
+    Ok(unconfigured_llm_provider_status())
 }
 
 pub fn llm_provider_status_from_env() -> RuntimeLlmProviderStatus {
@@ -351,7 +351,7 @@ pub fn llm_provider_status_from_env() -> RuntimeLlmProviderStatus {
                     reason: None,
                 },
                 strict,
-                will_fallback_to_fake: !strict,
+                will_fallback_to_fake: false,
                 config_source: RuntimeConfigSource::Env,
                 active_profile: None,
                 task_run_network_allowed: task_run_network_allowed(),
@@ -370,7 +370,7 @@ pub fn llm_provider_status_from_env() -> RuntimeLlmProviderStatus {
             OpenAiCompatibleConfigFromEnv::Disabled(status) => RuntimeLlmProviderStatus {
                 status,
                 strict,
-                will_fallback_to_fake: !strict,
+                will_fallback_to_fake: false,
                 config_source: RuntimeConfigSource::Env,
                 active_profile: None,
                 task_run_network_allowed: task_run_network_allowed(),
@@ -387,9 +387,26 @@ pub fn llm_provider_status_from_env() -> RuntimeLlmProviderStatus {
                 .1,
             },
         },
-        Some("fake") | None => RuntimeLlmProviderStatus {
+        Some("fake") => RuntimeLlmProviderStatus {
             config_source: RuntimeConfigSource::Env,
             ..fake_status_with_profile(None, false)
+        },
+        None => RuntimeLlmProviderStatus {
+            status: LlmProviderStatus {
+                provider: LlmProviderKind::Unknown,
+                enabled: false,
+                model: String::new(),
+                base_url: None,
+                reason: Some("BROWNIE_LLM_PROVIDER is not set".to_string()),
+            },
+            strict: false,
+            will_fallback_to_fake: false,
+            config_source: RuntimeConfigSource::Env,
+            active_profile: None,
+            task_run_network_allowed: task_run_network_allowed(),
+            budget: budget_from_profile(None).unwrap_or_default(),
+            sensitive_guard_mode: resolve_sensitive_guard(&LlmProviderKind::Unknown, None).0,
+            sensitive_guard_invalid: resolve_sensitive_guard(&LlmProviderKind::Unknown, None).1,
         },
         Some(value) => RuntimeLlmProviderStatus {
             status: LlmProviderStatus {
@@ -400,7 +417,7 @@ pub fn llm_provider_status_from_env() -> RuntimeLlmProviderStatus {
                 reason: Some(format!("unknown provider: {}", redact_secret(value))),
             },
             strict,
-            will_fallback_to_fake: !strict,
+            will_fallback_to_fake: false,
             config_source: RuntimeConfigSource::Env,
             active_profile: None,
             task_run_network_allowed: task_run_network_allowed(),
@@ -420,11 +437,7 @@ pub(super) fn resolve_running_task_llm_provider(
     llm_provider_status_from_workspace(store.workspace_root()).map_err(|_| {
         // No provider was resolved. Persist only a constant configuration failure,
         // never a configuration value or an invented real/Fake provider identity.
-        let mut unresolved = default_fake_status();
-        unresolved.status.provider = LlmProviderKind::Unknown;
-        unresolved.status.enabled = false;
-        unresolved.status.model.clear();
-        unresolved.will_fallback_to_fake = false;
+        let unresolved = unconfigured_llm_provider_status();
         fail_llm_request(
             store,
             running,
@@ -436,10 +449,25 @@ pub(super) fn resolve_running_task_llm_provider(
     })
 }
 
-pub(super) fn default_fake_status() -> RuntimeLlmProviderStatus {
+/// Bounded status for runs with no resolved provider configuration. Never reports a fake
+/// identity: unset configuration fails closed instead of implying an enabled provider.
+pub(super) fn unconfigured_llm_provider_status() -> RuntimeLlmProviderStatus {
     RuntimeLlmProviderStatus {
+        status: LlmProviderStatus {
+            provider: LlmProviderKind::Unknown,
+            enabled: false,
+            model: String::new(),
+            base_url: None,
+            reason: Some("BROWNIE_LLM_PROVIDER is not set".to_string()),
+        },
+        strict: false,
+        will_fallback_to_fake: false,
         config_source: RuntimeConfigSource::Default,
-        ..fake_status_with_profile(None, false)
+        active_profile: None,
+        task_run_network_allowed: task_run_network_allowed(),
+        budget: budget_from_profile(None).unwrap_or_default(),
+        sensitive_guard_mode: resolve_sensitive_guard(&LlmProviderKind::Unknown, None).0,
+        sensitive_guard_invalid: resolve_sensitive_guard(&LlmProviderKind::Unknown, None).1,
     }
 }
 
@@ -521,7 +549,7 @@ fn status_from_config(config: &BrownieConfig) -> Result<RuntimeLlmProviderStatus
                     },
                 },
                 strict,
-                will_fallback_to_fake: !strict,
+                will_fallback_to_fake: false,
                 config_source: RuntimeConfigSource::WorkspaceConfig,
                 active_profile: Some(profile_name),
                 task_run_network_allowed: task_run_network_allowed(),
@@ -584,37 +612,47 @@ fn llm_provider_from_workspace_for_task_run_with_model_override(
     }
     let config = RuntimeConfigLoader::load_from_workspace(workspace_root).map_err(|e| {
         RuntimeLlmProviderError {
-            status: default_fake_status(),
+            status: unconfigured_llm_provider_status(),
             message: e.to_string(),
         }
     })?;
     let Some(config) = config else {
-        return Ok(Box::new(FakeLlmProvider));
+        return Err(RuntimeLlmProviderError {
+            status: unconfigured_llm_provider_status(),
+            message: "no LLM provider configured: provide a workspace runtime config with an \
+openai-compatible profile, or set BROWNIE_LLM_PROVIDER=fake to opt into an explicit fake run"
+                .to_string(),
+        });
     };
     let selection = status_from_config(&config).map_err(|e| RuntimeLlmProviderError {
-        status: default_fake_status(),
+        status: unconfigured_llm_provider_status(),
         message: e,
     })?;
     if selection.status.provider == LlmProviderKind::Fake {
-        return Ok(Box::new(WorkspaceFakeLlmProvider {
-            model: selection.status.model,
-        }));
+        return Err(RuntimeLlmProviderError {
+            status: selection,
+            message: "workspace runtime config selects the fake LLM profile; fake runs must be \
+opted in explicitly with BROWNIE_LLM_PROVIDER=fake"
+                .to_string(),
+        });
     }
     if !selection.status.enabled {
-        if selection.strict {
-            return Err(RuntimeLlmProviderError {
-                message: selection
-                    .status
-                    .reason
-                    .clone()
-                    .unwrap_or_else(|| "LLM provider disabled".to_string()),
-                status: selection,
-            });
-        }
-        return Ok(Box::new(FakeLlmProvider));
+        return Err(RuntimeLlmProviderError {
+            message: selection
+                .status
+                .reason
+                .clone()
+                .unwrap_or_else(|| "LLM provider disabled".to_string()),
+            status: selection,
+        });
     }
     if !selection.strict {
-        return Ok(Box::new(FakeLlmProvider));
+        return Err(RuntimeLlmProviderError {
+            status: selection,
+            message: "task runs require strict LLM provider configuration; non-strict configs no \
+longer fall back to the fake provider"
+                .to_string(),
+        });
     }
     if !selection.task_run_network_allowed {
         return Err(RuntimeLlmProviderError {
@@ -654,7 +692,12 @@ fn llm_provider_from_workspace_for_task_run_with_model_override(
         apply_sampling_override(&mut config, sampling_override);
         Ok(Box::new(OpenAiCompatibleLlmProvider::new(config, api_key)))
     } else {
-        Ok(Box::new(FakeLlmProvider))
+        Err(RuntimeLlmProviderError {
+            status: selection,
+            message: "workspace runtime config selected an unsupported LLM profile; fake runs \
+must be opted in explicitly with BROWNIE_LLM_PROVIDER=fake"
+                .to_string(),
+        })
     }
 }
 
@@ -672,7 +715,12 @@ fn llm_provider_from_env_for_task_run_with_model_override(
             OpenAiCompatibleConfigFromEnv::Enabled(mut config) => {
                 let selection = llm_provider_status_from_env();
                 if !selection.strict {
-                    return Ok(Box::new(FakeLlmProvider));
+                    return Err(RuntimeLlmProviderError {
+                        status: selection,
+                        message: "BROWNIE_LLM_PROVIDER=openai-compatible requires \
+BROWNIE_LLM_STRICT=true; non-strict runs no longer fall back to the fake provider"
+                            .to_string(),
+                    });
                 }
                 if !selection.task_run_network_allowed {
                     return Err(RuntimeLlmProviderError {
@@ -692,30 +740,26 @@ fn llm_provider_from_env_for_task_run_with_model_override(
             }
             OpenAiCompatibleConfigFromEnv::Disabled(status) => {
                 let selection = llm_provider_status_from_env();
-                if selection.strict {
-                    Err(RuntimeLlmProviderError {
-                        message: status
-                            .reason
-                            .clone()
-                            .unwrap_or_else(|| "LLM provider disabled".to_string()),
-                        status: selection,
-                    })
-                } else {
-                    Ok(Box::new(FakeLlmProvider))
-                }
-            }
-        },
-        Some("fake") | None => Ok(Box::new(FakeLlmProvider)),
-        Some(value) => {
-            let selection = llm_provider_status_from_env();
-            if selection.strict {
                 Err(RuntimeLlmProviderError {
-                    message: format!("unknown provider: {}", redact_secret(value)),
+                    message: status
+                        .reason
+                        .clone()
+                        .unwrap_or_else(|| "LLM provider disabled".to_string()),
                     status: selection,
                 })
-            } else {
-                Ok(Box::new(FakeLlmProvider))
             }
+        },
+        Some("fake") => Ok(Box::new(FakeLlmProvider)),
+        None => Err(RuntimeLlmProviderError {
+            status: llm_provider_status_from_env(),
+            message: "BROWNIE_LLM_PROVIDER is not set".to_string(),
+        }),
+        Some(value) => {
+            let selection = llm_provider_status_from_env();
+            Err(RuntimeLlmProviderError {
+                message: format!("unknown provider: {}", redact_secret(value)),
+                status: selection,
+            })
         }
     }
 }
@@ -1432,25 +1476,4 @@ fn llm_failure_persistence_response(
             reason_preview
         ),
     )
-}
-
-// Carry only the explicitly selected Fake profile model into request metadata.
-// Environment overrides, default Fake and non-Fake fallback retain their existing providers.
-struct WorkspaceFakeLlmProvider {
-    model: String,
-}
-impl LlmProvider for WorkspaceFakeLlmProvider {
-    fn status(&self) -> LlmProviderStatus {
-        LlmProviderStatus {
-            model: self.model.clone(),
-            ..FakeLlmProvider.status()
-        }
-    }
-    fn complete(
-        &self,
-        request: &brownie_llm::LlmRequest,
-        budget: &LlmRequestBudget,
-    ) -> anyhow::Result<brownie_llm::LlmResponse> {
-        FakeLlmProvider.complete(request, budget)
-    }
 }

@@ -8587,6 +8587,7 @@ fn validate_tool_intent_payload_schema(
     validate_required_payload_string_field(object, "reason")?;
     validate_required_payload_string_field(object, "request_reason")?;
     validate_required_payload_object_field(object, "input_summary")?;
+    validate_optional_payload_string_field(object, "code")?;
     validate_optional_payload_string_field(object, "mode_id")?;
     validate_optional_payload_string_array_field(object, "planned_allowed_tool_ids")?;
     validate_optional_payload_string_field(object, "requested_mode_id")?;
@@ -10813,6 +10814,7 @@ const PARENT_JOIN_CONTINUATION_CONSUMED_KNOWN_PAYLOAD_FIELDS: &[&str] = &[
 ];
 
 const TOOL_INTENT_KNOWN_PAYLOAD_FIELDS: &[&str] = &[
+    "code",
     "progress_outcome",
     "allowed",
     "input_summary",

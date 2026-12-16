@@ -22,7 +22,26 @@ pub struct TaskExecutionConstraints {
     pub max_workspace_reads: Option<u32>,
     #[serde(default)]
     pub requires_workspace_write_proposal: bool,
+    /// The task contractually requires Runtime side-effect evidence (a tool
+    /// execution completion or a workspace patch proposal) before it may
+    /// complete. Goal text never implies this requirement; callers that need
+    /// side effects must state it here.
+    #[serde(default, skip_serializing_if = "is_not_true")]
+    pub requires_tool_execution: bool,
+    /// Explicit evidence kinds that must each be present for completion.
+    /// Supported kinds: `tool_execution_completed`, `workspace_patch_proposed`.
+    /// Unknown or duplicated kinds fail validation (fail closed).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub required_evidence: Vec<String>,
 }
+
+/// Evidence kind satisfied by a Runtime tool execution completion.
+pub const SIDE_EFFECT_EVIDENCE_TOOL_EXECUTION_COMPLETED: &str = "tool_execution_completed";
+/// Evidence kind satisfied by a Runtime workspace patch proposal.
+pub const SIDE_EFFECT_EVIDENCE_WORKSPACE_PATCH_PROPOSED: &str = "workspace_patch_proposed";
+
+/// Upper bound for the explicit required_evidence list.
+const MAX_REQUIRED_EVIDENCE: usize = 8;
 
 impl TaskExecutionConstraints {
     /// Call before persistence and after loading. Invalid constraints fail closed
@@ -60,7 +79,31 @@ impl TaskExecutionConstraints {
                 return Err("task constraints require distinct supported write operations");
             }
         }
+        if self.required_evidence.len() > MAX_REQUIRED_EVIDENCE {
+            return Err("task constraint required evidence list exceeds its bound");
+        }
+        let mut seen_evidence = BTreeSet::new();
+        for kind in &self.required_evidence {
+            if kind != SIDE_EFFECT_EVIDENCE_TOOL_EXECUTION_COMPLETED
+                && kind != SIDE_EFFECT_EVIDENCE_WORKSPACE_PATCH_PROPOSED
+            {
+                return Err("task constraints require supported evidence kinds");
+            }
+            if !seen_evidence.insert(kind) {
+                return Err("task constraint evidence list contains duplicates");
+            }
+        }
         Ok(())
+    }
+
+    /// True only when the structured contract itself demands Runtime
+    /// side-effect evidence. Goal text never contributes to this decision;
+    /// callers that need side effects must state them here. Invalid
+    /// constraints fail closed by demanding evidence.
+    pub fn requires_side_effect_evidence(&self) -> bool {
+        self.validate().is_err()
+            || self.requires_tool_execution
+            || !self.required_evidence.is_empty()
     }
 
     /// The caller must still enforce mode permissions and filesystem admission.
@@ -100,6 +143,10 @@ impl TaskExecutionConstraints {
 
 fn known_write_operation(operation: &str) -> bool {
     matches!(operation, "create_file" | "replace_file" | "patch_file")
+}
+
+fn is_not_true(value: &bool) -> bool {
+    !*value
 }
 
 fn normalized_relative_path(path: &str) -> bool {
@@ -222,6 +269,68 @@ mod tests {
                 ..Default::default()
             };
             assert!(constraints.validate().is_err());
+        }
+    }
+
+    #[test]
+    fn side_effect_requirement_comes_only_from_the_structured_contract() {
+        // Legacy payloads without the new fields stay valid and never demand
+        // side-effect evidence.
+        let legacy: TaskExecutionConstraints = serde_json::from_value(json!({
+            "requires_workspace_write_proposal": true,
+            "max_workspace_reads": 3
+        }))
+        .unwrap();
+        assert!(legacy.validate().is_ok());
+        assert!(!legacy.requires_side_effect_evidence());
+
+        let default_constraints = TaskExecutionConstraints::default();
+        assert!(default_constraints.validate().is_ok());
+        assert!(!default_constraints.requires_side_effect_evidence());
+    }
+
+    #[test]
+    fn tool_execution_and_evidence_kinds_validate_fail_closed() {
+        let requires_execution = TaskExecutionConstraints {
+            requires_tool_execution: true,
+            ..Default::default()
+        };
+        assert!(requires_execution.validate().is_ok());
+        assert!(requires_execution.requires_side_effect_evidence());
+
+        let known = TaskExecutionConstraints {
+            required_evidence: vec![
+                SIDE_EFFECT_EVIDENCE_TOOL_EXECUTION_COMPLETED.to_string(),
+                SIDE_EFFECT_EVIDENCE_WORKSPACE_PATCH_PROPOSED.to_string(),
+            ],
+            ..Default::default()
+        };
+        assert!(known.validate().is_ok());
+        assert!(known.requires_side_effect_evidence());
+        let restored: TaskExecutionConstraints =
+            serde_json::from_slice(&serde_json::to_vec(&known).unwrap()).unwrap();
+        assert_eq!(restored, known);
+
+        for required_evidence in [
+            vec!["send_email".to_string()],
+            vec!["tool_execution_completed".to_string(), "tool_execution_completed".to_string()],
+            (0..9)
+                .map(|i| {
+                    if i % 2 == 0 {
+                        SIDE_EFFECT_EVIDENCE_TOOL_EXECUTION_COMPLETED.to_string()
+                    } else {
+                        SIDE_EFFECT_EVIDENCE_WORKSPACE_PATCH_PROPOSED.to_string()
+                    }
+                })
+                .collect(),
+        ] {
+            let constraints = TaskExecutionConstraints {
+                required_evidence,
+                ..Default::default()
+            };
+            assert!(constraints.validate().is_err());
+            // Corrupt contracts fail closed by demanding evidence.
+            assert!(constraints.requires_side_effect_evidence());
         }
     }
 }

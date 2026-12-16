@@ -27,17 +27,17 @@
     "crates/brownie-runtime/src/tests/workspace_apply_process_recovery.rs"
   ],
   "thresholds": {
-    "lib_rs_test_line_ceiling": 54283,
-    "lib_rs_production_line_ceiling": 16343
+    "lib_rs_test_line_ceiling": 54312,
+    "lib_rs_production_line_ceiling": 16364
   },
   "metrics": {
     "files": {
       "crates/brownie-runtime/src/lib.rs": {
-        "line_count": 70561,
+        "line_count": 70676,
         "public_items": 4,
-        "private_items": 546,
-        "production_line_count": 16343,
-        "test_line_count": 54218,
+        "private_items": 547,
+        "production_line_count": 16364,
+        "test_line_count": 54312,
         "state_mutation_mentions": 307,
         "durable_write_mentions": 228,
         "permission_decision_mentions": 288,
@@ -45,7 +45,7 @@
         "rpc_dispatch_mentions": 90,
         "approval_mentions": 536,
         "mcp_mentions": 613,
-        "product_dod_mentions": 937,
+        "product_dod_mentions": 939,
         "diagnostics_mentions": 1821
       },
       "crates/brownie-runtime/src/codebase_index.rs": {
@@ -63,13 +63,13 @@
         "diagnostics_mentions": 0
       },
       "crates/brownie-runtime/src/controlled_tool_execution.rs": {
-        "line_count": 6399,
-        "public_items": 69,
+        "line_count": 6471,
+        "public_items": 76,
         "private_items": 62,
         "state_mutation_mentions": 48,
         "durable_write_mentions": 48,
         "permission_decision_mentions": 76,
-        "recovery_mentions": 58,
+        "recovery_mentions": 60,
         "rpc_dispatch_mentions": 0,
         "approval_mentions": 221,
         "mcp_mentions": 367,
@@ -105,9 +105,9 @@
         "diagnostics_mentions": 0
       },
       "crates/brownie-runtime/src/llm_provider.rs": {
-        "line_count": 1456,
+        "line_count": 1479,
         "public_items": 16,
-        "private_items": 32,
+        "private_items": 31,
         "state_mutation_mentions": 2,
         "durable_write_mentions": 1,
         "permission_decision_mentions": 0,
@@ -443,7 +443,8 @@
     "PR #824 synchronizes measured lib.rs metrics and exact ceilings after adding build provenance reporting; Runtime authority and module ownership remain unchanged.",
     "PR #826 raises only the measured lib.rs test ceiling for the scoped-preflight continuation regression and records the exact 54,142-line boundary; the guard remains fail-closed for subsequent growth.",
     "PR #933 adds two executed regressions for inherited recovery-context read restrictions and shared read-budget replay. The test-only lib.rs ceiling is synchronized from 54142 to the measured 54269 lines; production ceilings, Rust Runtime ownership and runtime_release_ready=false are retained.",
-    "PR #933 expands concurrent parent admission coverage to eight callers across nine start delays and includes error details on failure. The measured test-only lib.rs ceiling changes from 54269 to 54283; production ceilings and release readiness are unchanged."
+    "PR #933 expands concurrent parent admission coverage to eight callers across nine start delays and includes error details on failure. The measured test-only lib.rs ceiling changes from 54269 to 54283; production ceilings and release readiness are unchanged.",
+    "PR pending replaces the goal-substring tool-intent gate with the structured side-effect evidence contract and typed workspace-read rejection codes in lib.rs. The measured lib.rs production ceiling is synchronized from 16343 to 16364 and the test-only ceiling from 54283 to 54312; the guard remains fail-closed for subsequent growth, Runtime authority and module ownership are unchanged, and runtime_release_ready remains false."
   ],
   "history": [
     "PR #462 updated runtime-module-decomposition metrics after Brownie loop harness and protected-read recovery hardening; closure status remains unchanged."
