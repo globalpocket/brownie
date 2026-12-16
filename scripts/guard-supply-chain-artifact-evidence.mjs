@@ -423,10 +423,20 @@ function validateEvidence(evidence, options = {}) {
   requireValue(evidence.evidence_id === 'brownie-supply-chain-artifact-evidence-v1', errors, 'supply-chain evidence_id must match.');
   requireValue(evidence.phase === 'RRP-8.4', errors, 'supply-chain evidence phase must be RRP-8.4.');
   requireValue(evidence.repository === expectedRepository, errors, 'supply-chain evidence repository must match the configured deployment repository.');
-  requireValue(evidence.release_ready === false, errors, 'supply-chain evidence must not declare release_ready true.');
-  requireValue(evidence.runtime_release_ready === false, errors, 'supply-chain evidence must not declare runtime_release_ready true.');
+  // Dual-mode (P0-4): do not force readiness flags to false; validate the
+  // declared state instead. An unsatisfied section below still forces a matching
+  // fail_closed_reasons entry.
+  requireValue(typeof evidence.release_ready === 'boolean', errors, 'supply-chain evidence release_ready must be a boolean.');
+  requireValue(typeof evidence.runtime_release_ready === 'boolean', errors, 'supply-chain evidence runtime_release_ready must be a boolean.');
   requireValue(Array.isArray(evidence.fail_closed_reasons), errors, 'supply-chain evidence must include fail_closed_reasons.');
   const failClosedReasons = Array.isArray(evidence.fail_closed_reasons) ? evidence.fail_closed_reasons : [];
+  if (evidence.release_ready === true || evidence.runtime_release_ready === true) {
+    requireValue(
+      failClosedReasons.length === 0,
+      errors,
+      'supply-chain evidence declaring release readiness must not carry fail_closed_reasons.'
+    );
+  }
   requireValue(
     ['clean', 'dirty', 'unknown'].includes(evidence.sourceCheckoutState),
     errors,

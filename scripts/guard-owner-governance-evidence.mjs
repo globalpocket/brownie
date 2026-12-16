@@ -220,9 +220,20 @@ function validateEvidence(evidence, options = {}) {
   if (expectedSourceCommit) {
     requireValue(evidence.source_commit === expectedSourceCommit, errors, `owner governance evidence source_commit must match current HEAD ${expectedSourceCommit}.`);
   }
-  requireValue(evidence.release_ready === false, errors, 'owner governance evidence must not declare release_ready true.');
-  requireValue(evidence.runtime_release_ready === false, errors, 'owner governance evidence must not declare runtime_release_ready true.');
+  // Dual-mode (P0-4): do not force readiness flags to false; validate the
+  // declared state instead. An unsatisfied section below still forces a matching
+  // fail_closed_reasons entry.
+  requireValue(typeof evidence.release_ready === 'boolean', errors, 'owner governance evidence release_ready must be a boolean.');
+  requireValue(typeof evidence.runtime_release_ready === 'boolean', errors, 'owner governance evidence runtime_release_ready must be a boolean.');
   requireValue(Array.isArray(evidence.fail_closed_reasons), errors, 'owner governance evidence must include fail_closed_reasons.');
+  const failClosedReasons = Array.isArray(evidence.fail_closed_reasons) ? evidence.fail_closed_reasons : [];
+  if (evidence.release_ready === true || evidence.runtime_release_ready === true) {
+    requireValue(
+      failClosedReasons.length === 0,
+      errors,
+      'owner governance evidence declaring release readiness must not carry fail_closed_reasons.'
+    );
+  }
 
   const required = new Set(Array.isArray(evidence.required_sections) ? evidence.required_sections : []);
   for (const sectionId of requiredSections) {

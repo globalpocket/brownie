@@ -613,9 +613,52 @@ test('rejects missing evidence section', () => {
   assert(errors.some((error) => error.includes('sections.sbom')));
 });
 
-test('rejects release-ready claim from supply-chain evidence', () => {
+function releaseReadyFixture() {
+  // Build on the downloaded-artifact fixture (satisfied artifacts section with
+  // on-disk roundtrip receipts) and satisfy every remaining section so that a
+  // release-ready declaration is legitimate under dual-mode validation.
+  const fixture = downloadedGuardFixture();
+  const { evidence } = fixture;
+  evidence.release_ready = true;
+  evidence.runtime_release_ready = true;
+  evidence.fail_closed_reasons = [];
+  evidence.sections.dependency_security_license_scan = section('satisfied', {
+    tools: [{ id: 'cargo-audit', available: true, passed: true, exit_code: 0 }]
+  });
+  evidence.sections.artifact_smoke = section('satisfied', { smoke_results: [validArtifactSmokeResult()] });
+  evidence.sections.checksums = section('satisfied', {
+    path: '.brownie/release-evidence/SHA256SUMS',
+    sha256: sha256File(path.join(fixture.repoRoot, '.brownie/release-evidence/SHA256SUMS'))
+  });
+  evidence.sections.signature_or_integrity_proof = section('satisfied');
+  return fixture;
+}
+
+test('accepts release-ready claim from fully satisfied supply-chain evidence', () => {
+  const fixture = releaseReadyFixture();
+  try {
+    const contract = validContract({
+      runtime_release_ready: true,
+      release_ready_conditions: [
+        { id: 'security_dependency_secret_scans', status: 'satisfied' },
+        { id: 'sbom_generated', status: 'satisfied' },
+        { id: 'checksums_generated', status: 'satisfied' }
+      ]
+    });
+    assert.deepEqual(validate({ ...fixture, contract }), []);
+  } finally { fs.rmSync(fixture.repoRoot, { recursive: true, force: true }); }
+});
+
+test('rejects release-ready claim that still carries fail-closed reasons', () => {
   const errors = validate({ evidence: { ...validEvidence(), release_ready: true } });
-  assert(errors.some((error) => error.includes('release_ready true')));
+  assert(errors.some((error) => error.includes('declaring release readiness must not carry fail_closed_reasons')));
+});
+
+test('rejects non-boolean release-ready claims from supply-chain evidence', () => {
+  const stringFlagErrors = validate({ evidence: { ...validEvidence(), release_ready: 'true' } });
+  assert(stringFlagErrors.some((error) => error.includes('supply-chain evidence release_ready must be a boolean')));
+  const numericFlagErrors = validate({ evidence: { ...validEvidence(), runtime_release_ready: 1 } });
+  assert(numericFlagErrors.some((error) => error.includes('supply-chain evidence runtime_release_ready must be a boolean')));
 });
 
 test('rejects missing source checkout state', () => {

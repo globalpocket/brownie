@@ -1003,8 +1003,9 @@ export function buildSupplyChainArtifactEvidence(options = {}) {
     },
     release_evidence_binding: releaseEvidenceBinding,
     release_evidence_binding_summary: releaseEvidenceBindingSummary,
-    release_ready: false,
-    runtime_release_ready: false,
+    // Dual-mode (P0-4): derive readiness honestly from the fail-closed checks.
+    release_ready: failClosedReasons.length === 0,
+    runtime_release_ready: failClosedReasons.length === 0,
     required_sections: requiredSections,
     sections,
     fail_closed_reasons: failClosedReasons

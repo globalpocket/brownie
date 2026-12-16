@@ -102,6 +102,25 @@ function validEvidence(repoRoot = tempRepo(), overrides = {}) {
   };
 }
 
+function readyEvidence(repoRoot = tempRepo()) {
+  return {
+    ...validEvidence(repoRoot),
+    release_ready: true,
+    runtime_release_ready: true,
+    mandatory_gate_passed: true,
+    fail_closed_reasons: [],
+    checks: requiredChecks.map((id) => ({
+      id,
+      category: `category_${id}`,
+      command: `audit ${id}`,
+      available: true,
+      passed: true,
+      status: 'satisfied',
+      release_blocking: true
+    }))
+  };
+}
+
 function validate({ contract = validContract(), packageJson = validPackageJson, repoRoot = tempRepo(), evidence } = {}) {
   return runDependencySecurityLicenseAuditGuard({
     repoRoot,
@@ -148,9 +167,22 @@ test('rejects missing package scripts', () => {
   assert(errors.some((error) => error.includes('guard:dependency-security-license-audit:test')));
 });
 
-test('rejects runtime release ready claim from dependency audit evidence', () => {
+test('accepts fully satisfied dependency audit evidence declaring runtime release readiness', () => {
+  const repoRoot = tempRepo();
+  const errors = validate({ repoRoot, evidence: readyEvidence(repoRoot) });
+  assert.deepEqual(errors, []);
+});
+
+test('rejects runtime release readiness claim that still carries fail-closed reasons', () => {
   const errors = validate({ evidence: validEvidence(tempRepo(), { runtime_release_ready: true }) });
-  assert(errors.some((error) => error.includes('runtime_release_ready true')));
+  assert(
+    errors.some((error) => error.includes('declaring release readiness must not carry fail_closed_reasons'))
+  );
+});
+
+test('rejects non-boolean runtime release ready flag in dependency audit evidence', () => {
+  const errors = validate({ evidence: validEvidence(tempRepo(), { runtime_release_ready: 'true' }) });
+  assert(errors.some((error) => error.includes('runtime_release_ready must be a boolean')));
 });
 
 test('rejects incomplete audit check without fail-closed reason', () => {

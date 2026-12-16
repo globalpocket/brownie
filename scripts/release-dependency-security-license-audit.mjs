@@ -182,8 +182,9 @@ export function buildDependencySecurityLicenseAudit(options = {}) {
     repository: loadPhaseLoopActorDeployment({ repoRoot }).deployment?.repository ?? null,
     generated_at: generatedAt,
     source_commit: sourceCommit,
-    release_ready: false,
-    runtime_release_ready: false,
+    // Dual-mode (P0-4): derive readiness honestly from the fail-closed checks.
+    release_ready: mandatoryGatePassed,
+    runtime_release_ready: mandatoryGatePassed,
     mandatory_gate_passed: mandatoryGatePassed,
     required_checks: requiredChecks.map((entry) => entry.id),
     lockfiles,

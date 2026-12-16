@@ -114,8 +114,10 @@ function buildAuditValidatorReplacement(target) {
   if (doc.schema_version !== 1) errors.push('schema_version must be 1');
   if (typeof doc.phase !== 'string' || !doc.phase) errors.push('phase must be string');
   if (typeof doc.repository !== 'string' || !/^[^/\\s]+\\/[^/\\s]+$/u.test(doc.repository)) errors.push('repository must be an owner/name GitHub slug');
-  if (doc.runtime_release_ready !== false) errors.push('runtime_release_ready must be false');
+  // Dual-mode (P0-4): accept both incomplete and complete readiness states.
+  if (typeof doc.runtime_release_ready !== 'boolean') errors.push('runtime_release_ready must be boolean');
   if (!Array.isArray(doc.release_ready_blocked_by)) errors.push('release_ready_blocked_by must be array');
+  else if (doc.runtime_release_ready === true && doc.release_ready_blocked_by.length > 0) errors.push('runtime_release_ready=true requires empty release_ready_blocked_by');
   if (!object(doc.ledger_event_kind)) errors.push('ledger_event_kind must be object');
   else if (!Array.isArray(doc.ledger_event_kind.values) || !doc.ledger_event_kind.values.every((value) => typeof value === 'string' && value)) errors.push('ledger_event_kind.values invalid');
   if (!Array.isArray(doc.classifications)) errors.push('classifications must be array');

@@ -859,9 +859,27 @@ test('rejects satisfied golden journey without complete lifecycle evidence', () 
   assert(errors.some((error) => error.includes('workspace_mutation_observed must be true')));
 });
 
-test('rejects release-ready claims', () => {
-  const errors = validateRuntimeOperationalEvidence(validEvidence({ runtime_release_ready: true }));
-  assert(errors.some((error) => error.includes('runtime_release_ready true')));
+test('accepts fully satisfied runtime operational evidence declaring release ready', () => {
+  const errors = validateRuntimeOperationalEvidence(validEvidence({
+    release_ready: true,
+    runtime_release_ready: true
+  }));
+  assert.deepEqual(errors, []);
+});
+
+test('rejects release-ready claims that still carry fail-closed reasons', () => {
+  const errors = validateRuntimeOperationalEvidence(validEvidence({
+    runtime_release_ready: true,
+    fail_closed_reasons: ['soak_test:not_completed']
+  }));
+  assert(errors.some((error) => error.includes('declaring release readiness must not carry fail_closed_reasons')));
+});
+
+test('rejects non-boolean release readiness flags in runtime operational evidence', () => {
+  const errors = validateRuntimeOperationalEvidence(validEvidence({ runtime_release_ready: 'true' }));
+  assert(errors.some((error) => error.includes('runtime_release_ready must be a boolean')));
+  const releaseErrors = validateRuntimeOperationalEvidence(validEvidence({ release_ready: 1 }));
+  assert(releaseErrors.some((error) => error.includes('release_ready must be a boolean')));
 });
 
 test('validates fail-closed evidence with golden journey artifacts', () => {
