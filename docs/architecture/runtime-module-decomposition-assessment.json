@@ -27,17 +27,17 @@
     "crates/brownie-runtime/src/tests/workspace_apply_process_recovery.rs"
   ],
   "thresholds": {
-    "lib_rs_test_line_ceiling": 54312,
+    "lib_rs_test_line_ceiling": 54420,
     "lib_rs_production_line_ceiling": 16364
   },
   "metrics": {
     "files": {
       "crates/brownie-runtime/src/lib.rs": {
-        "line_count": 70676,
+        "line_count": 70784,
         "public_items": 4,
         "private_items": 547,
         "production_line_count": 16364,
-        "test_line_count": 54312,
+        "test_line_count": 54420,
         "state_mutation_mentions": 307,
         "durable_write_mentions": 228,
         "permission_decision_mentions": 288,
@@ -447,6 +447,7 @@
     "PR pending replaces the goal-substring tool-intent gate with the structured side-effect evidence contract and typed workspace-read rejection codes in lib.rs. The measured lib.rs production ceiling is synchronized from 16343 to 16364 and the test-only ceiling from 54283 to 54312; the guard remains fail-closed for subsequent growth, Runtime authority and module ownership are unchanged, and runtime_release_ready remains false."
   ],
   "history": [
-    "PR #462 updated runtime-module-decomposition metrics after Brownie loop harness and protected-read recovery hardening; closure status remains unchanged."
+    "PR #462 updated runtime-module-decomposition metrics after Brownie loop harness and protected-read recovery hardening; closure status remains unchanged.",
+    "PR pending (round 2, P0-2 acceptance tests) updated runtime-module-decomposition metrics and raised lib_rs_test_line_ceiling for the structured side-effect evidence acceptance test; closure status remains unchanged."
   ]
 }

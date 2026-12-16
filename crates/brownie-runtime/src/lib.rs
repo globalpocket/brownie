@@ -65019,6 +65019,114 @@ content-length: {}
     }
 
     #[test]
+    fn openai_task_run_explanation_questions_complete_without_side_effects() {
+        let _lock = super::tests::lock_env();
+        let _guard = EnvGuard::clear();
+        let answer =
+            r#"{"choices":[{"message":{"content":"A profile is a named LLM configuration."}}]}"#;
+        // Goals that contain legacy trigger substrings ("profile" contains
+        // "file", "patch", "workflow", "run") and a Japanese question must
+        // never force tool use on their own: only the structured
+        // execution_constraints contract may require side-effect evidence.
+        let questions = [
+            "What is a profile?",
+            "How does my account connect to the provider?",
+            "Explain how to apply a patch to a branch.",
+            "Where do I find the workflow run ID in the release logs?",
+            "プロファイルとは何ですか。日本語で説明してください。",
+            "設定ファイルの書き換え方を説明してください。",
+        ];
+        for goal in questions {
+            let temp = tempfile::tempdir().unwrap();
+            let (base_url, handle) = spawn_mock("200 OK", answer);
+            write_mock_config(temp.path(), &base_url);
+            std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
+            std::env::set_var("BROWNIE_TEST_LLM_API_KEY", "test-key");
+            std::env::set_var("BROWNIE_LLM_ALLOW_PROVIDER_ACCESS", "true");
+            let readme_before = std::fs::read(temp.path().join("README.md")).unwrap();
+
+            let start = parse_line(&format!(
+                r#"{{"jsonrpc":"2.0","id":1,"method":"task.start","params":{{"goal":{},"mode_id":"provider-runner"}}}}"#,
+                serde_json::to_string(goal).expect("goal json")
+            ))
+            .result
+            .unwrap();
+            let task_id = start["task_id"].as_str().unwrap();
+            let run_id = start["run_id"].as_str().unwrap();
+            let run = parse_line(&format!(
+                r#"{{"jsonrpc":"2.0","id":2,"method":"task.run","params":{{"task_id":"{task_id}"}}}}"#
+            ));
+            if run.error.is_some() {
+                panic!("run error for goal {goal:?}: {:?}", run.error);
+            }
+            let run_result = run.result.expect("run result");
+            assert_eq!(
+                run_result["status"], "Completed",
+                "goal {goal:?} must complete without tool requirements"
+            );
+            assert_eq!(run_result["agent_loop"]["final_state"], "Completed");
+            handle.join().unwrap();
+
+            let events = parse_line(&format!(
+                r#"{{"jsonrpc":"2.0","id":3,"method":"run.events","params":{{"run_id":"{run_id}"}}}}"#
+            ))
+            .result
+            .unwrap();
+            let event_list = events["events"].as_array().unwrap();
+            assert!(
+                !event_list
+                    .iter()
+                    .any(|event| matches!(
+                        event["kind"].as_str(),
+                        Some(
+                            "ToolExecutionRequested"
+                                | "ToolExecutionCompleted"
+                                | "ToolIntentDenied"
+                                | "ToolExecutionDenied"
+                        )
+                    )),
+                "goal {goal:?} must not trigger any tool activity"
+            );
+            assert!(event_list
+                .iter()
+                .any(|event| event["kind"] == "TaskCompleted"));
+            assert_eq!(
+                std::fs::read(temp.path().join("README.md")).unwrap(),
+                readme_before,
+                "goal {goal:?} must not modify the workspace"
+            );
+        }
+
+        // The same question with an explicit structured contract still fails
+        // closed when the response carries no tool intent: the word "profile"
+        // is irrelevant, the constraint is what enforces the evidence.
+        let temp = tempfile::tempdir().unwrap();
+        let (base_url, handle) = spawn_mock("200 OK", answer);
+        write_mock_config(temp.path(), &base_url);
+        std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
+        std::env::set_var("BROWNIE_TEST_LLM_API_KEY", "test-key");
+        std::env::set_var("BROWNIE_LLM_ALLOW_PROVIDER_ACCESS", "true");
+
+        let start = parse_line(
+            r#"{"jsonrpc":"2.0","id":4,"method":"task.start","params":{"goal":"What is a profile?","mode_id":"implementer","execution_constraints":{"requires_tool_execution":true}}}"#,
+        )
+        .result
+        .unwrap();
+        let task_id = start["task_id"].as_str().unwrap();
+        let run = parse_line(&format!(
+            r#"{{"jsonrpc":"2.0","id":5,"method":"task.run","params":{{"task_id":"{task_id}"}}}}"#
+        ));
+        if run.error.is_some() {
+            panic!("run error: {:?}", run.error);
+        }
+        assert_eq!(
+            run.result.unwrap()["status"], "Failed",
+            "explicit requires_tool_execution must fail without evidence"
+        );
+        handle.join().unwrap();
+    }
+
+    #[test]
     fn openai_task_run_fails_side_effect_goal_when_only_process_exec_is_denied() {
         let _lock = super::tests::lock_env();
         let _guard = EnvGuard::clear();
