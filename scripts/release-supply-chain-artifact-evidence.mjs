@@ -15,6 +15,7 @@ const defaultRepoRoot = path.resolve(__dirname, '..');
 const defaultOutPath = '.brownie/release-evidence/supply-chain-artifact-evidence.json';
 
 const hashPattern = /^sha256:[a-f0-9]{64}$/;
+const sourceCommitHashPattern = /^sha256:[a-f0-9]{40}$/;
 const requiredSections = [
   'lockfile_fixed',
   'dependency_security_license_scan',
@@ -75,7 +76,7 @@ function validateProvenanceBinding(evidence) {
   if (typeof evidence.artifactSha256 !== 'string' || !/^sha256:[a-f0-9]{64}$/.test(evidence.artifactSha256)) {
     return { valid: false, reason: 'artifact_sha256_invalid_format' };
   }
-  if (typeof evidence.buildSourceCommit !== 'string' || !/^sha256:[a-f0-9]{40}$/.test(evidence.buildSourceCommit)) {
+  if (typeof evidence.buildSourceCommit !== 'string' || !sourceCommitHashPattern.test(evidence.buildSourceCommit)) {
     return { valid: false, reason: 'build_source_commit_invalid_format' };
   }
   const expectedCommit = evidence.buildSourceCommit.slice('sha256:'.length);
@@ -99,7 +100,7 @@ function validateArtifactBuildSourceMetadata(artifact, sourceCommit) {
     return { valid: false, reason: 'artifact_missing' };
   }
   const expectedBuildSourceCommit = sourceCommit ? `sha256:${sourceCommit}` : null;
-  if (typeof artifact.source_commit !== 'string' || !/^sha256:[a-f0-9]{40}$/.test(artifact.source_commit)) {
+  if (typeof artifact.source_commit !== 'string' || !sourceCommitHashPattern.test(artifact.source_commit)) {
     return { valid: false, reason: 'artifact_source_commit_missing_or_invalid' };
   }
   if (expectedBuildSourceCommit && artifact.source_commit !== expectedBuildSourceCommit) {
@@ -794,7 +795,7 @@ export function buildSupplyChainArtifactEvidence(options = {}) {
   const missingReleasePlatforms = requiredReleasePlatforms.filter((platform) => !artifactTargets.has(platform));
   const artifactsMissingSourceIdentity = artifacts.filter(
     (artifact) =>
-      !hashPattern.test(artifact.source_commit) ||
+      !sourceCommitHashPattern.test(artifact.source_commit) ||
       artifact.source_clean_tree !== 'clean' ||
       !hashPattern.test(artifact.source_identity)
   );

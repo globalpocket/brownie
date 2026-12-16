@@ -162,12 +162,11 @@ function isArtifactSourceIdentityBound(evidence) {
   if (!Array.isArray(e2e_steps)) return false;
   if (!e2e_steps.includes('artifact_integrity_verification')) return false;
   return artifacts.every((a) => {
-    if (!hashPattern.test(a.source_commit)) return false;
+    if (!sourceCommitHashPattern.test(a.source_commit)) return false;
     if (a.source_clean_tree !== 'clean') return false;
     if (!hashPattern.test(a.source_identity)) return false;
     return true;
   });
-  return artifacts.every((artifact) => artifact.checksum && artifact.provenance_ref !== undefined);
 }
 
 function isMainModule() {
