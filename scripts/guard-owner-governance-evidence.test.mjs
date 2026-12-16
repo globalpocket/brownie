@@ -5,7 +5,8 @@ import path from 'node:path';
 import test from 'node:test';
 
 import {
-  runOwnerGovernanceEvidenceGuard
+  runOwnerGovernanceEvidenceGuard,
+  validateOwnerGovernanceContract
 } from './guard-owner-governance-evidence.mjs';
 
 const requiredSections = [
@@ -69,6 +70,44 @@ function validContract(overrides = {}) {
     ...overrides
   };
 }
+
+test('owner-governance contract guard accepts runtime_release_ready=false (incomplete state)', async (t) => {
+  const errors = validateOwnerGovernanceContract(validContract({ runtime_release_ready: false }));
+  assert.deepEqual(errors, []);
+});
+
+test('owner-governance contract guard accepts runtime_release_ready=true when all conditions are satisfied', async (t) => {
+  const contract = validContract({
+    runtime_release_ready: true,
+    release_ready_conditions: [
+      { id: 'security_dependency_secret_scans', status: 'satisfied' },
+      { id: 'sbom_generated', status: 'satisfied' },
+      { id: 'checksums_generated', status: 'satisfied' }
+    ]
+  });
+  const errors = validateOwnerGovernanceContract(contract);
+  assert.deepEqual(errors, []);
+});
+
+test('owner-governance contract guard rejects runtime_release_ready=true when conditions are unsatisfied', async (t) => {
+  const contract = validContract({
+    runtime_release_ready: true,
+    release_ready_conditions: [
+      { id: 'security_dependency_secret_scans', status: 'satisfied' },
+      { id: 'sbom_generated', status: 'blocked' },
+      { id: 'checksums_generated', status: 'not_evaluated' }
+    ]
+  });
+  const errors = validateOwnerGovernanceContract(contract);
+  assert.ok(errors.some((error) => error.includes('requires all release_ready_conditions satisfied')));
+  assert.ok(errors.some((error) => error.includes('sbom_generated')));
+  assert.ok(errors.some((error) => error.includes('checksums_generated')));
+});
+
+test('owner-governance contract guard rejects non-boolean runtime_release_ready', async (t) => {
+  const errors = validateOwnerGovernanceContract(validContract({ runtime_release_ready: 'false' }));
+  assert.ok(errors.some((error) => error.includes('runtime_release_ready must be a boolean')));
+});
 
 test('guard-owner-governance-evidence reproducibility slice validates required sections', async (t) => {
   const evidence = validEvidence();

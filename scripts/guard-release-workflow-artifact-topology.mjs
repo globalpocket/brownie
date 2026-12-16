@@ -181,6 +181,12 @@ export function validateReleaseWorkflowArtifactTopology(workflow) {
   requireMatch(stepBlock(aggregate, 'Upload aggregate release roundtrip receipt'),
     /path: release-roundtrip-aggregate\.json\n\s+if-no-files-found: error/u,
     'aggregate must upload its verified receipt.', errors);
+  requireMatch(stepBlock(aggregate, 'Run real shipping gate'),
+    /^        run: \|\n          pnpm --workspace-root release:gate -- --evidence \.brownie\/release-evidence\/release-gate-receipt\.json$/m,
+    'aggregate must run the real (non-dry-run) shipping gate after final aggregation.', errors);
+  requireMatch(stepBlock(aggregate, 'Upload shipping gate receipt'),
+    /uses: actions\/upload-artifact@v4\n\s+with:\n\s+name: release-gate-receipt\n\s+path: \.brownie\/release-evidence\/release-gate-receipt\.json\n\s+if-no-files-found: error/u,
+    'aggregate must upload the shipping gate receipt as a CI artifact.', errors);
   if (/^ +(?:if:|continue-on-error:)/m.test(aggregate) || /^ +(?:if:|continue-on-error:)/m.test(targetReceipt)) {
     errors.push('target and aggregate receipt verification must be mandatory.');
   }

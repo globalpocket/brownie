@@ -324,8 +324,23 @@ function validateEvidence(evidence, options = {}) {
 export function validateOwnerGovernanceContract(contract, options = {}) {
   const contractPath = options.contractPath ?? defaultContractPath;
   const errors = [];
-  requireValue(contract.runtime_release_ready === false, errors, `${contractPath} must keep runtime_release_ready false.`);
+  // Evidence consistency for both incomplete and complete states (P0-4):
+  // do not force runtime_release_ready=false; validate the declared state instead.
+  requireValue(
+    typeof contract.runtime_release_ready === 'boolean',
+    errors,
+    `${contractPath} runtime_release_ready must be a boolean.`
+  );
   requireValue(contract.phase === 'RRP-8.7', errors, `${contractPath} phase must be RRP-8.7.`);
+  if (contract.runtime_release_ready === true) {
+    const conditions = Array.isArray(contract.release_ready_conditions) ? contract.release_ready_conditions : [];
+    const unsatisfied = conditions.filter((condition) => condition?.status !== 'satisfied');
+    requireValue(
+      unsatisfied.length === 0,
+      errors,
+      `${contractPath} runtime_release_ready=true requires all release_ready_conditions satisfied. Found ${unsatisfied.length} unsatisfied: ${unsatisfied.map((condition) => condition?.id).join(', ')}.`
+    );
+  }
 
   const localGateCommands = new Set(
     (Array.isArray(contract.local_release_gate?.commands) ? contract.local_release_gate.commands : []).map((entry) => entry?.command)

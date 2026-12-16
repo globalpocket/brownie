@@ -17,6 +17,9 @@ test('aggregate topology rejects missing dependencies, skipped verification, and
     ['    needs: artifact-roundtrip', '    needs: build-and-evidence', /aggregate must depend/],
     ['- name: Verify aggregate release roundtrip receipts', '- name: Verify aggregate release roundtrip receipts\n        if: false', /verification must be mandatory/],
     ['${{ matrix.target }}/roundtrip-target-receipt.json', '${{ matrix.target }}/replacement.json', /upload must include .*roundtrip-target-receipt/],
+    ['      - name: Run real shipping gate\n        run: |\n          pnpm --workspace-root release:gate -- --evidence .brownie/release-evidence/release-gate-receipt.json\n\n      - name: Upload shipping gate receipt\n', '', /real \(non-dry-run\) shipping gate/],
+    ['pnpm --workspace-root release:gate -- --evidence .brownie/release-evidence/release-gate-receipt.json', 'pnpm --workspace-root release:gate -- --dry-run', /real \(non-dry-run\) shipping gate/],
+    ['      - name: Upload shipping gate receipt\n', '      - name: Shipping gate receipt kept local\n', /upload the shipping gate receipt as a CI artifact/],
   ]) {
     assert.ok(workflow.includes(before));
     assert.throws(() => runReleaseWorkflowArtifactTopologyGuard({ workflow: workflow.replace(before, after) }), diagnostic);

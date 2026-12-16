@@ -11,6 +11,7 @@ import {
   isExcludedFromHermeticRustTestCopy,
   prepareHermeticRustTestWorkspace,
   releaseGateCommandEnvironmentProfile,
+  releaseGateExitCode,
   requiredReleaseGateCommands
 } from './release-gate.mjs';
 import { requiredConditionIds, runReleaseContractGuard } from './guard-release-contract.mjs';
@@ -367,9 +368,11 @@ test('rejects missing release-ready condition', () => {
   assert(errors.some((error) => error.includes('sbom_generated')));
 });
 
-test('rejects runtime release ready without complete evidence', () => {
+test('rejects runtime_release_ready=true when evidence is incomplete (dev mode)', () => {
+  // Dev mode no longer forces false; it checks evidence consistency for true instead.
+  // Default fixture conditions are not satisfied, so true must be rejected.
   const errors = validate(validContract({ runtime_release_ready: true }));
-  assert(errors.some((error) => error.includes('runtime_release_ready false')));
+  assert(errors.some((error) => error.includes('requires all release conditions satisfied')));
 });
 
 test('rejects fake satisfied artifact evidence', () => {
@@ -796,7 +799,7 @@ test('strict mode rejects runtime_release_ready=true when audit not satisfied',t
  assert(result.errors.some(error=>error.includes('audit.release_engineering_contract.status=satisfied')));
 });
 
-test('dev mode rejects runtime_release_ready=true even with all conditions satisfied',t=>{
+test('dev mode accepts runtime_release_ready=true when all evidence conditions are satisfied',t=>{
  const f=runtimeOnlyTraceFixture(t);
  f.contract.release_ready_conditions=f.contract.release_ready_conditions.map(entry=>({...entry,status:'satisfied'}));
  f.contract.runtime_release_ready=true;
@@ -816,7 +819,29 @@ test('dev mode rejects runtime_release_ready=true even with all conditions satis
   releaseGateText:'cargo pnpm',
   strictMode:false
  });
- assert(result.errors.some(error=>error.includes('must keep runtime_release_ready false')));
+ assert.deepEqual(result.errors,[]);
+});
+
+test('dev mode rejects runtime_release_ready=true when conditions are not satisfied',t=>{
+ const f=runtimeOnlyTraceFixture(t);
+ // Keep conditions unsatisfied but claim ready=true (inconsistent evidence)
+ f.contract.runtime_release_ready=true;
+ const audit=validAudit({release_engineering_contract:{status:'satisfied'}});
+ const auditText=JSON.stringify(audit,null,2);
+ const auditContentSha256='sha256:'+crypto.createHash('sha256').update(auditText).digest('hex');
+ f.contract.commit_trace.readiness_audit_content_sha256=auditContentSha256;
+ f.writeJson(f.contractFile,f.contract);
+ 
+ const result=runReleaseContractGuard({
+  repoRoot:f.scratch,
+  audit:audit,
+  auditText:auditText,
+  packageJson:validPackageJson,
+  vsixPackageJson:validVsixPackageJson,
+  releaseGateText:'cargo pnpm',
+  strictMode:false
+ });
+ assert(result.errors.some(error=>error.includes('requires all release conditions satisfied')));
 });
 
 test('dev mode requires runtime_release_ready=false and unsatisfied conditions',t=>{
@@ -885,4 +910,25 @@ test('strict mode rejects artifact_topology with non-canonical target',t=>{
   strictMode:true
  });
  assert(result.errors.some(error=>error.includes('contains non-canonical target')));
+});
+
+test('releaseGateExitCode passes only when both mandatory gate and runtime readiness hold', () => {
+  assert.equal(releaseGateExitCode({ mandatory_gate_passed: true, runtime_release_ready: true }), 0);
+  assert.equal(releaseGateExitCode({ mandatory_gate_passed: true, runtime_release_ready: false }), 1);
+  assert.equal(releaseGateExitCode({ mandatory_gate_passed: false, runtime_release_ready: false }), 1);
+  assert.equal(releaseGateExitCode({ mandatory_gate_passed: false, runtime_release_ready: true }), 1);
+  assert.equal(releaseGateExitCode(undefined), 1);
+  assert.equal(releaseGateExitCode(null), 1);
+});
+
+test('releaseGateExitCode treats missing readiness fields as failure in real mode', () => {
+  assert.equal(releaseGateExitCode({ mandatory_gate_passed: true }), 1);
+  assert.equal(releaseGateExitCode({ runtime_release_ready: true }), 1);
+  assert.equal(releaseGateExitCode({}), 1);
+});
+
+test('releaseGateExitCode never fails dry-run plans', () => {
+  assert.equal(releaseGateExitCode({ mandatory_gate_passed: false, runtime_release_ready: false }, { dryRun: true }), 0);
+  assert.equal(releaseGateExitCode(undefined, { dryRun: true }), 0);
+  assert.equal(releaseGateExitCode({ mandatory_gate_passed: true, runtime_release_ready: true }, { dryRun: true }), 0);
 });

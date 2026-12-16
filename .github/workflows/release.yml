@@ -241,10 +241,24 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
 
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+        with:
+          toolchain: stable
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.0.0
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: '20'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
 
       - name: Download all bound release evidence
         uses: actions/download-artifact@v4
@@ -263,3 +277,15 @@ jobs:
           name: release-roundtrip-aggregate
           path: release-roundtrip-aggregate.json
           if-no-files-found: error
+
+      - name: Run real shipping gate
+        run: |
+          pnpm --workspace-root release:gate -- --evidence .brownie/release-evidence/release-gate-receipt.json
+
+      - name: Upload shipping gate receipt
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-gate-receipt
+          path: .brownie/release-evidence/release-gate-receipt.json
+          if-no-files-found: error
+          retention-days: 7
