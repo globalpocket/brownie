@@ -2984,7 +2984,13 @@ customModes:
             return Some(root);
         }
 
-        let root = std::path::PathBuf::from("/Users/satoshitanaka/Documents/AgentModes");
+        let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))
+        else {
+            return None;
+        };
+        let root = std::path::PathBuf::from(home)
+            .join("Documents")
+            .join("AgentModes");
         if !root.join(AGENTMODES_WORKFLOW_PATH).is_file()
             || current_agentmodes_revision(&root).as_deref() != Some(baseline.revision)
         {

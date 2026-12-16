@@ -2785,6 +2785,7 @@ fn run_can_invoke_real_runtime_headless_drive_with_temp_workspace() {
 
     let output = Command::new(brownie())
         .args(["run", "Run CLI smoke objective"])
+        .env("BROWNIE_LLM_PROVIDER", "fake")
         .env("BROWNIE_RUNTIME_PATH", runtime)
         .env("BROWNIE_WORKSPACE_ROOT", &workspace)
         .env(
@@ -2912,6 +2913,7 @@ fn installed_run_executes_primary_development_path_from_arbitrary_repository() {
         .current_dir(&repository)
         .env_remove("BROWNIE_RUNTIME_PATH")
         .env_remove("BROWNIE_WORKSPACE_ROOT")
+        .env("BROWNIE_LLM_PROVIDER", "fake")
         .env("BROWNIE_RUNTIME_OBJECTIVE_TIMEOUT_MS", "30000")
         .output()
         .unwrap();
@@ -2993,6 +2995,7 @@ fn installed_json_run_uses_real_agentmodes_active_snapshot_from_arbitrary_reposi
         .current_dir(&repository)
         .env_remove("BROWNIE_RUNTIME_PATH")
         .env_remove("BROWNIE_WORKSPACE_ROOT")
+        .env("BROWNIE_LLM_PROVIDER", "fake")
         .env("BROWNIE_RUNTIME_OBJECTIVE_TIMEOUT_MS", "30000")
         .output()
         .unwrap();
@@ -3071,6 +3074,7 @@ fn installed_json_run_uses_signed_latest_agentmodes_core_without_member_pack_wri
         .current_dir(&repository)
         .env_remove("BROWNIE_RUNTIME_PATH")
         .env_remove("BROWNIE_WORKSPACE_ROOT")
+        .env("BROWNIE_LLM_PROVIDER", "fake")
         .env("BROWNIE_RUNTIME_OBJECTIVE_TIMEOUT_MS", "30000")
         .output()
         .unwrap();
@@ -3366,6 +3370,7 @@ fn installed_timeout_resume_continues_exact_persisted_cli_journey_without_duplic
         .current_dir(&repository)
         .env_remove("BROWNIE_RUNTIME_PATH")
         .env_remove("BROWNIE_WORKSPACE_ROOT")
+        .env("BROWNIE_LLM_PROVIDER", "fake")
         .env("BROWNIE_RUNTIME_OBJECTIVE_TIMEOUT_MS", "2000")
         .env(
             "BROWNIE_TEST_SLEEP_AFTER_HEADLESS_JOURNEY_STARTED_MS",
@@ -3430,6 +3435,7 @@ fn installed_timeout_resume_continues_exact_persisted_cli_journey_without_duplic
         .current_dir(&repository)
         .env_remove("BROWNIE_RUNTIME_PATH")
         .env_remove("BROWNIE_WORKSPACE_ROOT")
+        .env("BROWNIE_LLM_PROVIDER", "fake")
         .env("BROWNIE_RUNTIME_OBJECTIVE_TIMEOUT_MS", "30000")
         .output()
         .unwrap();
@@ -3612,6 +3618,7 @@ fn installed_long_history_list_and_resume_use_bounded_task_list_transport() {
         .current_dir(&repository)
         .env_remove("BROWNIE_RUNTIME_PATH")
         .env_remove("BROWNIE_WORKSPACE_ROOT")
+        .env("BROWNIE_LLM_PROVIDER", "fake")
         .env("BROWNIE_RUNTIME_OBJECTIVE_TIMEOUT_MS", "2000")
         .env(
             "BROWNIE_TEST_SLEEP_AFTER_HEADLESS_JOURNEY_STARTED_MS",
@@ -3654,6 +3661,7 @@ fn installed_long_history_list_and_resume_use_bounded_task_list_transport() {
         .current_dir(&repository)
         .env_remove("BROWNIE_RUNTIME_PATH")
         .env_remove("BROWNIE_WORKSPACE_ROOT")
+        .env("BROWNIE_LLM_PROVIDER", "fake")
         .env("BROWNIE_RUNTIME_OBJECTIVE_TIMEOUT_MS", "30000")
         .output()
         .unwrap();
@@ -3761,6 +3769,7 @@ fn installed_resume_keeps_runtime_created_recovery_inside_cli_scope() {
         .current_dir(&repository)
         .env_remove("BROWNIE_RUNTIME_PATH")
         .env_remove("BROWNIE_WORKSPACE_ROOT")
+        .env("BROWNIE_LLM_PROVIDER", "fake")
         .env("BROWNIE_CLI_RUN_MODE_ID", "verifier")
         .env(
             "BROWNIE_RUNTIME_OBJECTIVE_TIMEOUT_MS",
@@ -3850,6 +3859,7 @@ fn installed_resume_keeps_runtime_created_recovery_inside_cli_scope() {
         .current_dir(&repository)
         .env_remove("BROWNIE_RUNTIME_PATH")
         .env_remove("BROWNIE_WORKSPACE_ROOT")
+        .env("BROWNIE_LLM_PROVIDER", "fake")
         .env(
             "BROWNIE_RUNTIME_OBJECTIVE_TIMEOUT_MS",
             READ_ONLY_FAKE_RUNTIME_TIMEOUT_MS,
@@ -4563,7 +4573,10 @@ fn current_agentmodes_root_for_test() -> Option<PathBuf> {
         return Some(root);
     }
 
-    let root = PathBuf::from("/Users/satoshitanaka/Documents/AgentModes");
+    let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) else {
+        return None;
+    };
+    let root = PathBuf::from(home).join("Documents").join("AgentModes");
     if !root.join("core").is_dir()
         || current_agentmodes_revision(&root).as_deref() != Some(baseline.revision)
     {
