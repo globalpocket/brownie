@@ -64,13 +64,13 @@ const DURABLE_STORE_SCHEMA_ID: &str = "brownie-runtime-durable-store";
 /// inside the delete-pending window. Those are retryable; Unix unlink is
 /// atomic and has no such window, so only `AlreadyExists` is retried there.
 #[cfg(windows)]
-fn is_transient_lock_error(error: &std::io::Error) -> bool {
+pub fn is_transient_lock_error(error: &std::io::Error) -> bool {
     // ERROR_ACCESS_DENIED (5) | ERROR_SHARING_VIOLATION (32) | ERROR_DELETE_PENDING (142)
     matches!(error.raw_os_error(), Some(5) | Some(32) | Some(142))
 }
 
 #[cfg(not(windows))]
-fn is_transient_lock_error(_error: &std::io::Error) -> bool {
+pub fn is_transient_lock_error(_error: &std::io::Error) -> bool {
     false
 }
 

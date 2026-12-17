@@ -1350,13 +1350,24 @@ fn try_acquire_mcp_tool_approval_claim_lock(
             p.push(".lock");
             std::path::PathBuf::from(p)
         };
-        if guard_path.exists() {
-            return Ok(None);
-        }
-        let guard = match fs::File::create(&guard_path) {
+        // The guard file must be acquired with an atomic create: a
+        // exists()-then-create probe lets two threads both pass the check
+        // before either creates the file, handing out the "lock" twice and
+        // corrupting the approval claim state machine. `create_new` is the
+        // single atomic decision point. Transient Windows sharing /
+        // delete-pending errors (another thread's guard removal in flight)
+        // are treated as "held" so the caller retries until its deadline,
+        // matching the brownie-store admission-lock behavior.
+        let guard = match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&guard_path)
+        {
             Ok(g) => g,
             Err(error) => {
-                if error.kind() == std::io::ErrorKind::AlreadyExists {
+                if error.kind() == std::io::ErrorKind::AlreadyExists
+                    || brownie_store::is_transient_lock_error(&error)
+                {
                     return Ok(None);
                 }
                 return Err(error)
@@ -6470,5 +6481,78 @@ mod mcp_approval_lock_tests {
         )
         .expect("reason");
         assert!(ranged.is_none());
+    }
+
+    #[cfg(not(unix))]
+    #[test]
+    fn mcp_tool_approval_claim_guard_file_blocks_acquisition() {
+        // Regression for the Windows-only claim-lock TOCTOU: acquisition used
+        // an exists()-then-File::create probe, and File::create never reports
+        // AlreadyExists, so two threads could both "hold" the guard and both
+        // claim the same approval. The guard file must be the single atomic
+        // decision point: an existing guard file always blocks acquisition.
+        let temp = tempfile::tempdir().expect("temp dir");
+        let store = BrownieStore::new(temp.path());
+        let record = test_task_record();
+        let lock_name = "c".repeat(64);
+        let binding = json!({"approval_fingerprint": format!("sha256:{lock_name}")});
+        let run_dir = store.tasks().run_dir(&record.run_id);
+        fs::create_dir_all(&run_dir).expect("run dir");
+        let mut guard_path =
+            mcp_tool_approval_claim_lock_path(&run_dir, &lock_name).into_os_string();
+        guard_path.push(".lock");
+        fs::write(&guard_path, b"held-by-concurrent-thread").expect("seed guard file");
+
+        let acquired = try_acquire_mcp_tool_approval_claim_lock(&store, &record, &binding)
+            .expect("acquisition attempt must not fail on a held guard");
+        assert!(
+            acquired.is_none(),
+            "an existing guard file must block acquisition: {}",
+            guard_path.to_string_lossy()
+        );
+    }
+
+    #[test]
+    fn mcp_tool_approval_claim_lock_is_exclusive_under_concurrent_acquisition() {
+        // Stress the claim-lock primitive the same way the end-to-end
+        // concurrent approval test drives it: hammer acquire/release from
+        // several threads and prove the lock is never handed out twice. With
+        // the old exists()-then-create probe on Windows this overlaps (or
+        // aborts on a delete-pending error); atomic create_new cannot.
+        let temp = tempfile::tempdir().expect("temp dir");
+        let store = std::sync::Arc::new(BrownieStore::new(temp.path()));
+        let lock_name = "d".repeat(64);
+        let binding = json!({"approval_fingerprint": format!("sha256:{lock_name}")});
+        let holders = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let handles: Vec<_> = (0..4)
+            .map(|_| {
+                let store = std::sync::Arc::clone(&store);
+                let binding = binding.clone();
+                let holders = std::sync::Arc::clone(&holders);
+                std::thread::spawn(move || {
+                    let record = test_task_record();
+                    for _ in 0..200 {
+                        match try_acquire_mcp_tool_approval_claim_lock(&store, &record, &binding)
+                            .expect("acquisition attempt must not fail")
+                        {
+                            Some(lock) => {
+                                assert_eq!(
+                                    holders.fetch_add(1, std::sync::atomic::Ordering::SeqCst),
+                                    0,
+                                    "claim lock was handed out to two threads at once"
+                                );
+                                holders.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+                                drop(lock);
+                            }
+                            None => thread::sleep(Duration::from_millis(1)),
+                        }
+                    }
+                })
+            })
+            .collect();
+        for handle in handles {
+            handle.join().expect("lock stress thread");
+        }
+        assert_eq!(holders.load(std::sync::atomic::Ordering::SeqCst), 0);
     }
 }
