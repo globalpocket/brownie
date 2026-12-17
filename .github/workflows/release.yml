@@ -240,6 +240,11 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
+        with:
+          # The shipping gate validates release evidence against the full
+          # repository history (readiness audit ancestry). A shallow checkout
+          # cannot resolve the audited main commit and fails closed.
+          fetch-depth: 0
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
