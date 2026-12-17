@@ -59,6 +59,21 @@ const HEADLESS_CONTINUATION_DECISION_LOCK_STALE_AFTER: Duration = Duration::from
 const CODEBASE_INDEX_LOCK_STALE_AFTER_SECONDS: i64 = 30 * 60;
 const DURABLE_STORE_SCHEMA_ID: &str = "brownie-runtime-durable-store";
 
+/// Windows can surface transient sharing / delete-pending errors instead of
+/// `AlreadyExists` when `create_new` races another thread's `remove_file`
+/// inside the delete-pending window. Those are retryable; Unix unlink is
+/// atomic and has no such window, so only `AlreadyExists` is retried there.
+#[cfg(windows)]
+fn is_transient_lock_error(error: &std::io::Error) -> bool {
+    // ERROR_ACCESS_DENIED (5) | ERROR_SHARING_VIOLATION (32) | ERROR_DELETE_PENDING (142)
+    matches!(error.raw_os_error(), Some(5) | Some(32) | Some(142))
+}
+
+#[cfg(not(windows))]
+fn is_transient_lock_error(_error: &std::io::Error) -> bool {
+    false
+}
+
 thread_local! {
     static HELD_HEADLESS_CONTINUATION_DECISION_LOCKS: std::cell::RefCell<std::collections::BTreeSet<String>> =
         const { std::cell::RefCell::new(std::collections::BTreeSet::new()) };
@@ -5773,7 +5788,10 @@ impl TaskStore {
                     sync_dir(&run_dir)?;
                     return Ok(RunAdmissionLock::new(lock_path));
                 }
-                Err(error) if error.kind() == ErrorKind::AlreadyExists => {
+                Err(error)
+                    if error.kind() == ErrorKind::AlreadyExists
+                        || is_transient_lock_error(&error) =>
+                {
                     if reclaim_stale_process_lock(&lock_path, RUN_TERMINAL_MUTATION_LOCK)
                         .context("failed to inspect terminal mutation lock")?
                     {
@@ -5782,8 +5800,8 @@ impl TaskStore {
                     thread::sleep(RUN_ADMISSION_LOCK_SLEEP);
                 }
                 Err(error) => {
-                    return Err(error)
-                        .with_context(|| format!("failed to acquire {}", lock_path.display()));
+                    let message = format!("failed to acquire {}: {error}", lock_path.display());
+                    return Err(error).context(message);
                 }
             }
         }
@@ -5822,12 +5840,15 @@ impl TaskStore {
                         .context("failed to write product loop stop recovery admission lock")?;
                     return Ok(RunAdmissionLock::new(lock_path));
                 }
-                Err(error) if error.kind() == ErrorKind::AlreadyExists => {
+                Err(error)
+                    if error.kind() == ErrorKind::AlreadyExists
+                        || is_transient_lock_error(&error) =>
+                {
                     thread::sleep(RUN_ADMISSION_LOCK_SLEEP);
                 }
                 Err(error) => {
-                    return Err(error)
-                        .with_context(|| format!("failed to acquire {}", lock_path.display()));
+                    let message = format!("failed to acquire {}: {error}", lock_path.display());
+                    return Err(error).context(message);
                 }
             }
         }
@@ -5863,7 +5884,10 @@ impl TaskStore {
                         .context("failed to write headless objective admission lock")?;
                     return Ok(RunAdmissionLock::new(lock_path));
                 }
-                Err(error) if error.kind() == ErrorKind::AlreadyExists => {
+                Err(error)
+                    if error.kind() == ErrorKind::AlreadyExists
+                        || is_transient_lock_error(&error) =>
+                {
                     if self
                         .should_reclaim_headless_objective_admission_lock(&lock_path, admission_id)
                         .unwrap_or(false)
@@ -5877,8 +5901,8 @@ impl TaskStore {
                     thread::sleep(RUN_ADMISSION_LOCK_SLEEP);
                 }
                 Err(error) => {
-                    return Err(error)
-                        .with_context(|| format!("failed to acquire {}", lock_path.display()));
+                    let message = format!("failed to acquire {}: {error}", lock_path.display());
+                    return Err(error).context(message);
                 }
             }
         }
@@ -5916,7 +5940,10 @@ impl TaskStore {
                         .context("failed to write headless continuation decision lock")?;
                     return RunAdmissionLock::with_headless_continuation_lock(lock_path, file);
                 }
-                Err(error) if error.kind() == ErrorKind::AlreadyExists => {
+                Err(error)
+                    if error.kind() == ErrorKind::AlreadyExists
+                        || is_transient_lock_error(&error) =>
+                {
                     if self
                         .reclaim_headless_continuation_decision_lock(&lock_path, continuation_id)?
                     {
@@ -5925,8 +5952,8 @@ impl TaskStore {
                     thread::sleep(RUN_ADMISSION_LOCK_SLEEP);
                 }
                 Err(error) => {
-                    return Err(error)
-                        .with_context(|| format!("failed to acquire {}", lock_path.display()));
+                    let message = format!("failed to acquire {}: {error}", lock_path.display());
+                    return Err(error).context(message);
                 }
             }
         }
@@ -6090,15 +6117,18 @@ impl TaskStore {
                     sync_dir(&state_dir)?;
                     return Ok(RunAdmissionLock::new(lock_path));
                 }
-                Err(error) if error.kind() == ErrorKind::AlreadyExists => {
+                Err(error)
+                    if error.kind() == ErrorKind::AlreadyExists
+                        || is_transient_lock_error(&error) =>
+                {
                     if self.reclaim_stale_durable_schema_migration_lock(&lock_path)? {
                         continue;
                     }
                     thread::sleep(RUN_ADMISSION_LOCK_SLEEP);
                 }
                 Err(error) => {
-                    return Err(error)
-                        .with_context(|| format!("failed to acquire {}", lock_path.display()));
+                    let message = format!("failed to acquire {}: {error}", lock_path.display());
+                    return Err(error).context(message);
                 }
             }
         }
@@ -11997,6 +12027,75 @@ mod tests {
     use super::*;
 
     type Snapshot = std::collections::BTreeMap<PathBuf, (bool, Vec<u8>, std::time::SystemTime)>;
+
+    #[cfg(windows)]
+    #[test]
+    fn transient_lock_error_classification_covers_windows_delete_pending_codes() {
+        // Windows surfaces ERROR_ACCESS_DENIED / ERROR_SHARING_VIOLATION /
+        // ERROR_DELETE_PENDING instead of ERROR_ALREADY_EXISTS when create_new
+        // races another thread's remove_file inside the delete-pending window.
+        for code in [5, 32, 142] {
+            assert!(
+                is_transient_lock_error(&std::io::Error::from_raw_os_error(code)),
+                "raw os error {code} must be treated as a retryable lock error"
+            );
+        }
+        // ERROR_ALREADY_EXISTS (183) is retried through the ErrorKind branch,
+        // not through the transient-error helper.
+        assert!(!is_transient_lock_error(&std::io::Error::from_raw_os_error(183)));
+        // Unrelated failures must stay fatal.
+        for code in [2, 3] {
+            assert!(!is_transient_lock_error(&std::io::Error::from_raw_os_error(code)));
+        }
+        assert!(!is_transient_lock_error(&std::io::Error::new(
+            ErrorKind::NotFound,
+            "missing"
+        )));
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn transient_lock_error_classification_is_false_on_unix() {
+        // Unix unlink is atomic; no delete-pending window exists, so only
+        // ErrorKind::AlreadyExists is retried and the helper never fires.
+        for code in [5, 32, 142, 183] {
+            assert!(!is_transient_lock_error(&std::io::Error::from_raw_os_error(code)));
+        }
+        assert!(!is_transient_lock_error(&std::io::Error::new(
+            ErrorKind::AlreadyExists,
+            "exists"
+        )));
+    }
+
+    #[test]
+    fn durable_schema_lock_survives_concurrent_acquire_release_races() {
+        // Regression for the Windows-only flake where create_new raced another
+        // thread's remove_file inside the delete-pending window and returned a
+        // non-AlreadyExists error that aborted acquisition immediately.
+        let temp = tempfile::tempdir().unwrap();
+        let store = std::sync::Arc::new(TaskStore::new(temp.path()));
+        let handles: Vec<_> = (0..8)
+            .map(|_| {
+                let store = std::sync::Arc::clone(&store);
+                std::thread::spawn(move || {
+                    for _ in 0..50 {
+                        let lock = store.acquire_durable_schema_migration_lock().unwrap();
+                        drop(lock);
+                    }
+                })
+            })
+            .collect();
+        for handle in handles {
+            handle.join().unwrap();
+        }
+        let lock_path = store.workspace_state_dir().join("store-schema.lock");
+        assert!(
+            !lock_path.exists(),
+            "every admission lock must be released: {}",
+            lock_path.display()
+        );
+    }
+
     #[test]
     fn inspection_checkpoint_reads_preserve_state_and_refuse_session_writes() {
         let checkpoint: HeadlessRunSessionCheckpoint = serde_json::from_value(serde_json::json!({
