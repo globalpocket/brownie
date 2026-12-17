@@ -265,6 +265,15 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # The shipping gate fails closed when cargo-audit / cargo-deny are
+      # unavailable (cargo_audit_locked:tool_unavailable). Provision them
+      # exactly like the CI supply_chain_security job does.
+      - name: Install cargo-audit when missing
+        run: command -v cargo-audit >/dev/null 2>&1 || cargo install cargo-audit --locked
+
+      - name: Install cargo-deny when missing
+        run: command -v cargo-deny >/dev/null 2>&1 || cargo install cargo-deny --locked
+
       - name: Download all bound release evidence
         uses: actions/download-artifact@v4
         with:
