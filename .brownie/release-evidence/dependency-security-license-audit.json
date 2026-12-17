@@ -3,10 +3,10 @@
   "evidence_id": "brownie-dependency-security-license-audit-v1",
   "phase": "RRP-8.5",
   "repository": null,
-  "generated_at": "2026-11-22T10:29:41.650Z",
-  "source_commit": "6372890210973afc41d2382b4f8597b554299ad2",
-  "release_ready": false,
-  "runtime_release_ready": false,
+  "generated_at": "2026-12-17T01:56:33.817Z",
+  "source_commit": "ea835bf4ffcb6bbd396bcac956745d2bb7eed525",
+  "release_ready": true,
+  "runtime_release_ready": true,
   "mandatory_gate_passed": true,
   "required_checks": [
     "cargo_audit_locked",
@@ -17,7 +17,7 @@
     {
       "path": "Cargo.lock",
       "present": true,
-      "sha256": "sha256:7b9d55ef26e75d150f51195aafbf39a8e5f65956c938d63de51c20d6715eb4fb"
+      "sha256": "sha256:e746a062d9b227c753a6832a341a688da465f0c5ecc8f576dc452c5f8ffe817c"
     },
     {
       "path": "pnpm-lock.yaml",
