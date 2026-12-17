@@ -12042,10 +12042,14 @@ mod tests {
         }
         // ERROR_ALREADY_EXISTS (183) is retried through the ErrorKind branch,
         // not through the transient-error helper.
-        assert!(!is_transient_lock_error(&std::io::Error::from_raw_os_error(183)));
+        assert!(!is_transient_lock_error(
+            &std::io::Error::from_raw_os_error(183)
+        ));
         // Unrelated failures must stay fatal.
         for code in [2, 3] {
-            assert!(!is_transient_lock_error(&std::io::Error::from_raw_os_error(code)));
+            assert!(!is_transient_lock_error(
+                &std::io::Error::from_raw_os_error(code)
+            ));
         }
         assert!(!is_transient_lock_error(&std::io::Error::new(
             ErrorKind::NotFound,
@@ -12059,7 +12063,9 @@ mod tests {
         // Unix unlink is atomic; no delete-pending window exists, so only
         // ErrorKind::AlreadyExists is retried and the helper never fires.
         for code in [5, 32, 142, 183] {
-            assert!(!is_transient_lock_error(&std::io::Error::from_raw_os_error(code)));
+            assert!(!is_transient_lock_error(
+                &std::io::Error::from_raw_os_error(code)
+            ));
         }
         assert!(!is_transient_lock_error(&std::io::Error::new(
             ErrorKind::AlreadyExists,
