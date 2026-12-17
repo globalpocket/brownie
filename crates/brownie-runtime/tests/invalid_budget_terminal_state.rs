@@ -156,6 +156,13 @@ fn valid_budget_controls_preserve_normal_provider_execution() {
     for source in ["env", "workspace"] {
         let _env = Environment::isolated();
         let _workspace = workspace(source);
+        if source == "workspace" {
+            // FakeLlm opt-in contract: a fake profile selected through the
+            // workspace config only executes normal runs when the environment
+            // explicitly opts in with BROWNIE_LLM_PROVIDER=fake. Budget
+            // validity must still preserve normal execution after opt-in.
+            std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
+        }
         let start = started_task();
         let run = rpc("task.run", json!({"task_id":start["task_id"]}));
         assert!(run.get("error").is_none(), "{run}");
