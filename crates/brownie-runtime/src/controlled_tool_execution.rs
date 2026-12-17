@@ -2644,7 +2644,9 @@ pub(super) fn append_tool_intent_events(
         let reason = runtime_plan_rejection_reason
             .or(runtime_rejection_reason)
             .or(workspace_write_rejection_reason)
-            .or(workspace_read_rejection_reason.as_ref().map(|rejection| rejection.reason.as_str()))
+            .or(workspace_read_rejection_reason
+                .as_ref()
+                .map(|rejection| rejection.reason.as_str()))
             .unwrap_or(decision.reason.as_str());
         let mut payload = json!({
             "tool_id": decision.tool_id,
@@ -2932,8 +2934,9 @@ pub(super) fn workspace_read_constraint_rejection_reason(
         if !constraints.allows_read(path) {
             return Ok(Some(WorkspaceReadRejection {
                 code: WORKSPACE_READ_REJECTION_CODE_CONSTRAINT_DENIED,
-                reason: "task_execution_constraint_denied: workspace read exceeds admitted restrictions"
-                    .to_string(),
+                reason:
+                    "task_execution_constraint_denied: workspace read exceeds admitted restrictions"
+                        .to_string(),
             }));
         }
         if constraints.max_workspace_reads.is_some() {
@@ -5733,7 +5736,7 @@ mod mcp_approval_lock_tests {
         let rejection = workspace_read_intent_runtime_rejection_reason(
             &store,
             &record,
-            &json!({"path": "other.txt"})
+            &json!({"path": "other.txt"}),
         )
         .unwrap()
         .expect("read denial");
@@ -5823,7 +5826,7 @@ mod mcp_approval_lock_tests {
             let rejection = workspace_read_intent_runtime_rejection_reason(
                 &store,
                 &record,
-                &json!({"path":"notes.txt"})
+                &json!({"path":"notes.txt"}),
             )
             .unwrap()
             .expect("read denial");

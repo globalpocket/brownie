@@ -1954,10 +1954,7 @@ customModes:
             return Some(root);
         }
 
-        let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))
-        else {
-            return None;
-        };
+        let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
         let root = std::path::PathBuf::from(home)
             .join("Documents")
             .join("AgentModes");

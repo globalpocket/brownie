@@ -4573,9 +4573,7 @@ fn current_agentmodes_root_for_test() -> Option<PathBuf> {
         return Some(root);
     }
 
-    let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) else {
-        return None;
-    };
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
     let root = PathBuf::from(home).join("Documents").join("AgentModes");
     if !root.join("core").is_dir()
         || current_agentmodes_revision(&root).as_deref() != Some(baseline.revision)

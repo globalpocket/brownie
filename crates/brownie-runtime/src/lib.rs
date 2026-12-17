@@ -19448,10 +19448,7 @@ modes:
             return Some(root);
         }
 
-        let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))
-        else {
-            return None;
-        };
+        let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
         let root = std::path::PathBuf::from(home)
             .join("Documents")
             .join("AgentModes");
@@ -65080,17 +65077,15 @@ content-length: {}
             .unwrap();
             let event_list = events["events"].as_array().unwrap();
             assert!(
-                !event_list
-                    .iter()
-                    .any(|event| matches!(
-                        event["kind"].as_str(),
-                        Some(
-                            "ToolExecutionRequested"
-                                | "ToolExecutionCompleted"
-                                | "ToolIntentDenied"
-                                | "ToolExecutionDenied"
-                        )
-                    )),
+                !event_list.iter().any(|event| matches!(
+                    event["kind"].as_str(),
+                    Some(
+                        "ToolExecutionRequested"
+                            | "ToolExecutionCompleted"
+                            | "ToolIntentDenied"
+                            | "ToolExecutionDenied"
+                    )
+                )),
                 "goal {goal:?} must not trigger any tool activity"
             );
             assert!(event_list
@@ -65126,7 +65121,8 @@ content-length: {}
             panic!("run error: {:?}", run.error);
         }
         assert_eq!(
-            run.result.unwrap()["status"], "Failed",
+            run.result.unwrap()["status"],
+            "Failed",
             "explicit requires_tool_execution must fail without evidence"
         );
         handle.join().unwrap();

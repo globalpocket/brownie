@@ -313,7 +313,10 @@ mod tests {
 
         for required_evidence in [
             vec!["send_email".to_string()],
-            vec!["tool_execution_completed".to_string(), "tool_execution_completed".to_string()],
+            vec![
+                "tool_execution_completed".to_string(),
+                "tool_execution_completed".to_string(),
+            ],
             (0..9)
                 .map(|i| {
                     if i % 2 == 0 {

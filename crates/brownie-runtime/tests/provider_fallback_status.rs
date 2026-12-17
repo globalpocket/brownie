@@ -83,10 +83,7 @@ fn check(source: &str, strict: bool, allowed: bool, configured_fake: bool) {
     let status = rpc("llm.status", json!({}));
     assert!(status.get("error").is_none(), "{status}");
     assert_eq!(status["result"]["enabled"], true, "{status}");
-    assert_eq!(
-        status["result"]["will_fallback_to_fake"], false,
-        "{status}"
-    );
+    assert_eq!(status["result"]["will_fallback_to_fake"], false, "{status}");
     let diagnostics = rpc("runtime.diagnostics.get", json!({}));
     assert_eq!(
         diagnostics["result"]["llm_status"]["will_fallback_to_fake"], false,
