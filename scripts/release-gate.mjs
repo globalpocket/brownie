@@ -214,6 +214,12 @@ export const requiredReleaseGateCommands = [
     args: ['--workspace-root', 'guard:local-release-targets']
   },
   {
+    id: 'local_release_artifacts_all_test',
+    category: 'brownie_release_guard',
+    command: 'pnpm',
+    args: ['--workspace-root', 'release:local-artifacts:all:test']
+  },
+  {
     id: 'local_release_artifacts_all',
     category: 'brownie_release_guard',
     command: 'pnpm',

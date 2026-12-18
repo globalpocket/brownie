@@ -436,6 +436,10 @@
         "command": "pnpm --workspace-root guard:local-release-targets"
       },
       {
+        "id": "local_release_artifacts_all_test",
+        "command": "pnpm --workspace-root release:local-artifacts:all:test"
+      },
+      {
         "id": "local_release_artifacts_all",
         "command": "pnpm --workspace-root release:local-artifacts:all"
       },

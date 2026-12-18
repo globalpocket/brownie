@@ -81,8 +81,22 @@ function run(command, args, options = {}) {
   };
 }
 
-function isSourceStateClean(repoRoot) {
-  const result = run('git', ['diff-index', '--quiet', 'HEAD', '--'], { cwd: repoRoot, timeoutMs: 30_000 });
+// The shipping gate rewrites generated release evidence (dependency audit,
+// supply-chain evidence, gate receipts) before artifact orchestration runs.
+// Mirror the supply-chain source-tree check: tracked changes under the
+// generated evidence prefix are gate output, not source dirt. Any other
+// tracked change still fails closed.
+export const generatedReleaseEvidencePrefix = '.brownie/release-evidence';
+
+export function isSourceStateClean(repoRoot) {
+  const result = run('git', [
+    'diff-index',
+    '--quiet',
+    'HEAD',
+    '--',
+    '.',
+    `:(exclude)${generatedReleaseEvidencePrefix}`
+  ], { cwd: repoRoot, timeoutMs: 30_000 });
   const clean = result.exit_code === 0;
   return {
     clean,
