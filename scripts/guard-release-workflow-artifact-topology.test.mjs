@@ -144,7 +144,9 @@ test('aggregate topology rejects a shipping gate that skips supply-chain evidenc
   const workflow = fs.readFileSync(workflowPath, 'utf8');
   for (const [before, after, diagnostic] of [
     ['      - name: Regenerate supply-chain evidence for ingested artifacts\n', '      - name: Skip supply-chain evidence regeneration\n', /must regenerate supply-chain evidence from the ingested artifacts/],
-    ['run: pnpm --workspace-root release:supply-chain-artifact-evidence\n', 'run: pnpm --workspace-root release:owner-governance-evidence\n', /must regenerate supply-chain evidence from the ingested artifacts/],
+    ['exit 1\n          fi\n          pnpm --workspace-root release:supply-chain-artifact-evidence', 'exit 1\n          fi\n          pnpm --workspace-root release:owner-governance-evidence', /must regenerate supply-chain evidence from the ingested artifacts/],
+    ['git status --porcelain | grep -v \'^.. \\.brownie/release-evidence/\'', 'git status --porcelain | grep -v \'^.. \\.brownie/private/\'', /must inspect the source tree outside the release evidence prefix/],
+    ['printf \'%s\\n\' "$dirty_lines" >&2\n            exit 1\n          fi', 'printf \'%s\\n\' "$dirty_lines" >&2\n          fi', /must fail closed when the source tree is not clean/],
   ]) {
     assert.ok(workflow.includes(before));
     assert.throws(() => runReleaseWorkflowArtifactTopologyGuard({ workflow: workflow.replace(before, after) }), diagnostic);
@@ -161,10 +163,26 @@ test('aggregate topology rejects a shipping gate that skips supply-chain evidenc
   ).replace(
     '      - name: Ingest bound evidence into canonical release tree',
     `      - name: Regenerate supply-chain evidence for ingested artifacts
-        run: pnpm --workspace-root release:supply-chain-artifact-evidence
+        run: |
+          git status --porcelain
+          exit 1
+          pnpm --workspace-root release:supply-chain-artifact-evidence
 
       - name: Ingest bound evidence into canonical release tree`
   );
   assert.notStrictEqual(reordered, workflow);
   assert.throws(() => runReleaseWorkflowArtifactTopologyGuard({ workflow: reordered }), /must regenerate supply-chain evidence after ingestion and before the shipping gate/);
+});
+
+test('aggregate topology rejects ingestion that leaves the download scratch in the tree', () => {
+  const workflow = fs.readFileSync(workflowPath, 'utf8');
+  const before = '          rm -rf aggregate-download release-roundtrip-aggregate.json\n';
+  assert.ok(workflow.includes(before));
+  // Without the scratch cleanup the aggregate tree stays dirty outside the
+  // release evidence prefix and the regenerated provenance binding records a
+  // dirty checkout the evidence guard rejects.
+  assert.throws(
+    () => runReleaseWorkflowArtifactTopologyGuard({ workflow: workflow.replace(before, '          true\n') }),
+    /must remove the ingested download scratch and the uploaded aggregate receipt/
+  );
 });

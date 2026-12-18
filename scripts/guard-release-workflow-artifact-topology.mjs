@@ -206,10 +206,18 @@ export function validateReleaseWorkflowArtifactTopology(workflow) {
   requireMatch(ingest, /\.zip\) unzip -q/u, 'aggregate must expand zip archives during evidence ingestion.', errors);
   requireMatch(ingest, /cp "\$bound\/artifact-evidence\.json" "\$canonical\/artifact-evidence\.json"/u,
     'aggregate must keep the bound uploaded artifact evidence authoritative.', errors);
+  requireMatch(ingest, /rm -rf aggregate-download release-roundtrip-aggregate\.json/u,
+    'aggregate must remove the ingested download scratch and the uploaded aggregate receipt so the source tree stays clean outside the release evidence prefix.', errors);
   const regenerateEvidence = stepBlock(aggregate, 'Regenerate supply-chain evidence for ingested artifacts');
   requireMatch(regenerateEvidence,
-    /run: pnpm --workspace-root release:supply-chain-artifact-evidence$/m,
+    /pnpm --workspace-root release:supply-chain-artifact-evidence/u,
     'aggregate must regenerate supply-chain evidence from the ingested artifacts so its checksums describe the run-bound binaries.', errors);
+  requireMatch(regenerateEvidence,
+    /git status --porcelain \| grep -v '\^\.\. \\.brownie\/release-evidence\/'/u,
+    'aggregate regeneration must inspect the source tree outside the release evidence prefix.', errors);
+  requireMatch(regenerateEvidence,
+    /exit 1/u,
+    'aggregate regeneration must fail closed when the source tree is not clean outside the release evidence prefix.', errors);
   const verifyReceiptPosition = aggregate.indexOf('- name: Verify aggregate release roundtrip receipts');
   const ingestPosition = aggregate.indexOf('- name: Ingest bound evidence into canonical release tree');
   const regeneratePosition = aggregate.indexOf('- name: Regenerate supply-chain evidence for ingested artifacts');

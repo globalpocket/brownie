@@ -344,6 +344,12 @@ jobs:
             cp "$archive" "$canonical/"
             rm -rf "$staging"
           done
+          # The bundles are fully ingested and the aggregate receipt was
+          # already uploaded as a CI artifact. Remove the aggregate scratch so
+          # the source tree is clean outside the release evidence prefix; the
+          # regeneration step refuses to run against a dirty tree because the
+          # supply-chain evidence provenance binding requires a clean checkout.
+          rm -rf aggregate-download release-roundtrip-aggregate.json
 
       - name: Regenerate supply-chain evidence for ingested artifacts
         # Ingestion replaces the tracked evidence binaries with this run's
@@ -351,7 +357,18 @@ jobs:
         # longer describe the tree. Regenerate the evidence (checksums,
         # SHA256SUMS, provenance, SBOM) from disk before the shipping gate's
         # node_check validates it, so the guard sees run-bound evidence.
-        run: pnpm --workspace-root release:supply-chain-artifact-evidence
+        # The provenance binding records the checkout state at generation
+        # time and the evidence guard requires it to be clean, so fail closed
+        # when anything outside the release evidence prefix is not committed.
+        run: |
+          set -euo pipefail
+          dirty_lines="$(git status --porcelain | grep -v '^.. \.brownie/release-evidence/' || true)"
+          if [ -n "$dirty_lines" ]; then
+            echo "Refusing to regenerate supply-chain evidence: source tree is not clean outside the release evidence prefix." >&2
+            printf '%s\n' "$dirty_lines" >&2
+            exit 1
+          fi
+          pnpm --workspace-root release:supply-chain-artifact-evidence
 
       - name: Run real shipping gate
         env:
