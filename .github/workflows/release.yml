@@ -293,6 +293,13 @@ jobs:
           if-no-files-found: error
 
       - name: Run real shipping gate
+        env:
+          # The tracked owner-local manifest targets SSH release VMs that
+          # GitHub-hosted runners cannot reach. Exercise the gate's artifact
+          # orchestration against the runner-native linux-x64 target instead;
+          # all four platforms are still built and roundtrip-verified by the
+          # matrix jobs above.
+          BROWNIE_LOCAL_RELEASE_TARGETS: .brownie/ci-local-release-targets.json
         run: |
           pnpm --workspace-root release:gate -- --evidence .brownie/release-evidence/release-gate-receipt.json
 
