@@ -748,9 +748,17 @@ test('Runtime guard rejects JSON redirected to a build directory despite matchin
 });
 
 test('Runtime guard direct entry point cannot bypass referenced receipt checks', () => {
-  const result = runRuntimeOperationalEvidenceGuard({ ...validEvidence(), validateBoundEvidence: false });
-  assert.equal(result.valid, false);
-  assert(result.errors.some(error => error.includes('regular file within the repository')));
+  // The referenced receipt paths must stay unresolvable under the guard's
+  // repoRoot so the forced bound-evidence validation is deterministic. The
+  // aggregate release job ingests run-bound journey/soak receipts into the
+  // canonical evidence tree, so relying on the real checkout would make this
+  // check depend on the tree state instead of the bypass behaviour.
+  const repoRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'brownie-direct-entry-test-'));
+  try {
+    const result = runRuntimeOperationalEvidenceGuard({ ...validEvidence(), repoRoot, validateBoundEvidence: false });
+    assert.equal(result.valid, false);
+    assert(result.errors.some(error => error.includes('regular file within the repository')));
+  } finally { fs.rmSync(repoRoot, { recursive: true, force: true }); }
 });
 
 test('accepts satisfied runtime operational evidence', () => {
