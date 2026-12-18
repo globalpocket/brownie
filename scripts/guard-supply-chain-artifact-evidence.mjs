@@ -162,12 +162,11 @@ function isArtifactSourceIdentityBound(evidence) {
   if (!Array.isArray(e2e_steps)) return false;
   if (!e2e_steps.includes('artifact_integrity_verification')) return false;
   return artifacts.every((a) => {
-    if (!hashPattern.test(a.source_commit)) return false;
+    if (!sourceCommitHashPattern.test(a.source_commit)) return false;
     if (a.source_clean_tree !== 'clean') return false;
     if (!hashPattern.test(a.source_identity)) return false;
     return true;
   });
-  return artifacts.every((artifact) => artifact.checksum && artifact.provenance_ref !== undefined);
 }
 
 function isMainModule() {
@@ -424,10 +423,20 @@ function validateEvidence(evidence, options = {}) {
   requireValue(evidence.evidence_id === 'brownie-supply-chain-artifact-evidence-v1', errors, 'supply-chain evidence_id must match.');
   requireValue(evidence.phase === 'RRP-8.4', errors, 'supply-chain evidence phase must be RRP-8.4.');
   requireValue(evidence.repository === expectedRepository, errors, 'supply-chain evidence repository must match the configured deployment repository.');
-  requireValue(evidence.release_ready === false, errors, 'supply-chain evidence must not declare release_ready true.');
-  requireValue(evidence.runtime_release_ready === false, errors, 'supply-chain evidence must not declare runtime_release_ready true.');
+  // Dual-mode (P0-4): do not force readiness flags to false; validate the
+  // declared state instead. An unsatisfied section below still forces a matching
+  // fail_closed_reasons entry.
+  requireValue(typeof evidence.release_ready === 'boolean', errors, 'supply-chain evidence release_ready must be a boolean.');
+  requireValue(typeof evidence.runtime_release_ready === 'boolean', errors, 'supply-chain evidence runtime_release_ready must be a boolean.');
   requireValue(Array.isArray(evidence.fail_closed_reasons), errors, 'supply-chain evidence must include fail_closed_reasons.');
   const failClosedReasons = Array.isArray(evidence.fail_closed_reasons) ? evidence.fail_closed_reasons : [];
+  if (evidence.release_ready === true || evidence.runtime_release_ready === true) {
+    requireValue(
+      failClosedReasons.length === 0,
+      errors,
+      'supply-chain evidence declaring release readiness must not carry fail_closed_reasons.'
+    );
+  }
   requireValue(
     ['clean', 'dirty', 'unknown'].includes(evidence.sourceCheckoutState),
     errors,
@@ -582,8 +591,23 @@ export function validateSupplyChainArtifactContract(contract, options = {}) {
   const contractPath = options.contractPath ?? defaultContractPath;
   const errors = [];
 
-  requireValue(contract.runtime_release_ready === false, errors, `${contractPath} must keep runtime_release_ready false.`);
+  // Evidence consistency for both incomplete and complete states (P0-4):
+  // do not force runtime_release_ready=false; validate the declared state instead.
+  requireValue(
+    typeof contract.runtime_release_ready === 'boolean',
+    errors,
+    `${contractPath} runtime_release_ready must be a boolean.`
+  );
   requireValue(contract.phase === 'RRP-8.7', errors, `${contractPath} phase must be RRP-8.7.`);
+  if (contract.runtime_release_ready === true) {
+    const conditions = Array.isArray(contract.release_ready_conditions) ? contract.release_ready_conditions : [];
+    const unsatisfied = conditions.filter((condition) => condition?.status !== 'satisfied');
+    requireValue(
+      unsatisfied.length === 0,
+      errors,
+      `${contractPath} runtime_release_ready=true requires all release_ready_conditions satisfied. Found ${unsatisfied.length} unsatisfied: ${unsatisfied.map((condition) => condition?.id).join(', ')}.`
+    );
+  }
   requireValue(contract.release_engineering_maturity?.current_percent < contract.release_engineering_maturity?.target_percent, errors, `${contractPath} must not claim target release maturity before full evidence exists.`);
 
   const localGateCommands = new Set(

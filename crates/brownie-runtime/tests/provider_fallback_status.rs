@@ -33,6 +33,10 @@ fn rpc(method: &str, params: Value) -> Value {
     let text = brownie_runtime::handle_jsonrpc_input_line(&input.to_string()).unwrap();
     serde_json::from_str(&text).unwrap()
 }
+// Fake runs are opt-in only: BROWNIE_LLM_PROVIDER=fake on the environment is the
+// single explicit path. Everything else (non-strict configs, fake workspace
+// profiles, unknown providers, unset provider) fails closed instead of silently
+// falling back to the Fake provider, so will_fallback_to_fake is always false.
 fn check(source: &str, strict: bool, allowed: bool, configured_fake: bool) {
     let _lock = ENV_LOCK.lock().unwrap_or_else(|poison| poison.into_inner());
     let _environment = Environment::isolated();
@@ -76,17 +80,13 @@ fn check(source: &str, strict: bool, allowed: bool, configured_fake: bool) {
         )
         .unwrap();
     }
-    let expected_fallback = !configured_fake && !strict;
     let status = rpc("llm.status", json!({}));
     assert!(status.get("error").is_none(), "{status}");
     assert_eq!(status["result"]["enabled"], true, "{status}");
-    assert_eq!(
-        status["result"]["will_fallback_to_fake"], expected_fallback,
-        "{status}"
-    );
+    assert_eq!(status["result"]["will_fallback_to_fake"], false, "{status}");
     let diagnostics = rpc("runtime.diagnostics.get", json!({}));
     assert_eq!(
-        diagnostics["result"]["llm_status"]["will_fallback_to_fake"], expected_fallback,
+        diagnostics["result"]["llm_status"]["will_fallback_to_fake"], false,
         "{diagnostics}"
     );
     let start = rpc(
@@ -103,7 +103,7 @@ fn check(source: &str, strict: bool, allowed: bool, configured_fake: bool) {
         .filter(|event| event["kind"] == "LlmRequestCreated")
         .map(|event| &event["payload"]["provider"])
         .collect();
-    if configured_fake || !strict {
+    if source == "env" && configured_fake {
         assert!(!providers.is_empty(), "{events}");
         assert!(
             providers.iter().all(|provider| **provider == "Fake"),
@@ -111,29 +111,28 @@ fn check(source: &str, strict: bool, allowed: bool, configured_fake: bool) {
         );
         assert_ne!(run["result"]["status"], "Failed", "{run}");
     } else {
-        assert!(!allowed);
         assert_eq!(run["result"]["status"], "Failed", "{run}");
         assert!(
             providers.is_empty(),
-            "strict denied access cannot silently use Fake: {events}"
+            "fail closed must not silently use Fake: {events}"
         );
     }
     assert!(!workspace.path().join("README.md").exists());
 }
 #[test]
-fn env_non_strict_with_access_denied_reports_actual_fallback() {
+fn env_non_strict_denied_access_fails_closed() {
     check("env", false, false, false);
 }
 #[test]
-fn env_non_strict_with_access_allowed_reports_actual_fallback() {
+fn env_non_strict_allowed_access_fails_closed() {
     check("env", false, true, false);
 }
 #[test]
-fn workspace_non_strict_with_access_denied_reports_actual_fallback() {
+fn workspace_non_strict_denied_access_fails_closed() {
     check("workspace", false, false, false);
 }
 #[test]
-fn workspace_non_strict_with_access_allowed_reports_actual_fallback() {
+fn workspace_non_strict_allowed_access_fails_closed() {
     check("workspace", false, true, false);
 }
 #[test]
@@ -149,6 +148,6 @@ fn explicitly_configured_env_fake_is_not_a_fallback() {
     check("env", false, false, true);
 }
 #[test]
-fn explicitly_configured_workspace_fake_is_not_a_fallback() {
+fn workspace_fake_profile_requires_explicit_env_opt_in() {
     check("workspace", false, false, true);
 }

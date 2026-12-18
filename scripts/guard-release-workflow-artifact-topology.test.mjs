@@ -17,6 +17,9 @@ test('aggregate topology rejects missing dependencies, skipped verification, and
     ['    needs: artifact-roundtrip', '    needs: build-and-evidence', /aggregate must depend/],
     ['- name: Verify aggregate release roundtrip receipts', '- name: Verify aggregate release roundtrip receipts\n        if: false', /verification must be mandatory/],
     ['${{ matrix.target }}/roundtrip-target-receipt.json', '${{ matrix.target }}/replacement.json', /upload must include .*roundtrip-target-receipt/],
+    ['      - name: Run real shipping gate\n        env:\n          # The tracked owner-local manifest targets SSH release VMs that\n          # GitHub-hosted runners cannot reach. Exercise the gate\'s artifact\n          # orchestration against the runner-native linux-x64 target instead;\n          # all four platforms are still built and roundtrip-verified by the\n          # matrix jobs above.\n          BROWNIE_LOCAL_RELEASE_TARGETS: .brownie/ci-local-release-targets.json\n        run: |\n          pnpm --workspace-root release:gate -- --evidence .brownie/release-evidence/release-gate-receipt.json\n\n      - name: Upload shipping gate receipt\n', '', /real \(non-dry-run\) shipping gate/],
+    ['pnpm --workspace-root release:gate -- --evidence .brownie/release-evidence/release-gate-receipt.json', 'pnpm --workspace-root release:gate -- --dry-run', /real \(non-dry-run\) shipping gate/],
+    ['      - name: Upload shipping gate receipt\n', '      - name: Shipping gate receipt kept local\n', /upload the shipping gate receipt as a CI artifact/],
   ]) {
     assert.ok(workflow.includes(before));
     assert.throws(() => runReleaseWorkflowArtifactTopologyGuard({ workflow: workflow.replace(before, after) }), diagnostic);
@@ -123,4 +126,63 @@ test('downloaded upload-artifact topology is rebound and consumed by the collect
     if (previousSha === undefined) delete process.env.GITHUB_SHA;
     else process.env.GITHUB_SHA = previousSha;
   }
+});
+
+test('aggregate topology rejects a shipping gate that skips bound evidence ingestion', () => {
+  const workflow = fs.readFileSync(workflowPath, 'utf8');
+  for (const [before, after, diagnostic] of [
+    ['      - name: Ingest bound evidence into canonical release tree\n', '      - name: Skip bound evidence ingestion\n', /must ingest bound evidence into the canonical release evidence tree/],
+    ['cp "$bound/artifact-evidence.json" "$canonical/artifact-evidence.json"', 'cp "$bound/roundtrip-target-receipt.json" "$canonical/artifact-evidence.json"', /bound uploaded artifact evidence authoritative/],
+    ['BROWNIE_RELEASE_LOCAL_ARTIFACT_OUT_ROOT: .brownie/release-evidence/local-artifact-scratch', 'BROWNIE_RELEASE_LOCAL_ARTIFACT_OUT_ROOT: .brownie/release-evidence/artifacts', /scratch out root/],
+  ]) {
+    assert.ok(workflow.includes(before));
+    assert.throws(() => runReleaseWorkflowArtifactTopologyGuard({ workflow: workflow.replace(before, after) }), diagnostic);
+  }
+});
+
+test('aggregate topology rejects a shipping gate that skips supply-chain evidence regeneration', () => {
+  const workflow = fs.readFileSync(workflowPath, 'utf8');
+  for (const [before, after, diagnostic] of [
+    ['      - name: Regenerate supply-chain evidence for ingested artifacts\n', '      - name: Skip supply-chain evidence regeneration\n', /must regenerate supply-chain evidence from the ingested artifacts/],
+    ['exit 1\n          fi\n          pnpm --workspace-root release:supply-chain-artifact-evidence', 'exit 1\n          fi\n          pnpm --workspace-root release:owner-governance-evidence', /must regenerate supply-chain evidence from the ingested artifacts/],
+    ['git status --porcelain | grep -v \'^.. \\.brownie/release-evidence/\'', 'git status --porcelain | grep -v \'^.. \\.brownie/private/\'', /must inspect the source tree outside the release evidence prefix/],
+    ['printf \'%s\\n\' "$dirty_lines" >&2\n            exit 1\n          fi', 'printf \'%s\\n\' "$dirty_lines" >&2\n          fi', /must fail closed when the source tree is not clean/],
+  ]) {
+    assert.ok(workflow.includes(before));
+    assert.throws(() => runReleaseWorkflowArtifactTopologyGuard({ workflow: workflow.replace(before, after) }), diagnostic);
+  }
+  const regeneratePosition = workflow.indexOf('- name: Regenerate supply-chain evidence for ingested artifacts');
+  const ingestPosition = workflow.indexOf('- name: Ingest bound evidence into canonical release tree');
+  const shippingGatePosition = workflow.indexOf('- name: Run real shipping gate');
+  assert.ok(ingestPosition < regeneratePosition && regeneratePosition < shippingGatePosition);
+  // Moving regeneration ahead of ingestion must be rejected: the evidence has
+  // to describe the ingested binaries, not the pre-ingest tracked ones.
+  const reordered = workflow.replace(
+    /      - name: Regenerate supply-chain evidence for ingested artifacts\n[\s\S]*?\n\n(?=      - name: Run real shipping gate)/u,
+    ''
+  ).replace(
+    '      - name: Ingest bound evidence into canonical release tree',
+    `      - name: Regenerate supply-chain evidence for ingested artifacts
+        run: |
+          git status --porcelain
+          exit 1
+          pnpm --workspace-root release:supply-chain-artifact-evidence
+
+      - name: Ingest bound evidence into canonical release tree`
+  );
+  assert.notStrictEqual(reordered, workflow);
+  assert.throws(() => runReleaseWorkflowArtifactTopologyGuard({ workflow: reordered }), /must regenerate supply-chain evidence after ingestion and before the shipping gate/);
+});
+
+test('aggregate topology rejects ingestion that leaves the download scratch in the tree', () => {
+  const workflow = fs.readFileSync(workflowPath, 'utf8');
+  const before = '          rm -rf aggregate-download release-roundtrip-aggregate.json\n';
+  assert.ok(workflow.includes(before));
+  // Without the scratch cleanup the aggregate tree stays dirty outside the
+  // release evidence prefix and the regenerated provenance binding records a
+  // dirty checkout the evidence guard rejects.
+  assert.throws(
+    () => runReleaseWorkflowArtifactTopologyGuard({ workflow: workflow.replace(before, '          true\n') }),
+    /must remove the ingested download scratch and the uploaded aggregate receipt/
+  );
 });

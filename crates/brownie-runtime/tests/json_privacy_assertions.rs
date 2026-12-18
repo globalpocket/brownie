@@ -29,6 +29,7 @@ fn actual_public_proposal_events_and_inspection_exclude_raw_fields() {
     let workspace = tempfile::tempdir().unwrap();
     std::fs::write(workspace.path().join("README.md"), "original README").unwrap();
     std::env::set_var("BROWNIE_WORKSPACE_ROOT", workspace.path());
+    std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
     fn rpc(method: &str, params: Value) -> Value {
         let input = json!({"jsonrpc":"2.0", "id":1, "method":method, "params":params});
         let output = brownie_runtime::handle_jsonrpc_input_line(&input.to_string()).unwrap();

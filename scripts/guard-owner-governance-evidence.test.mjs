@@ -5,7 +5,8 @@ import path from 'node:path';
 import test from 'node:test';
 
 import {
-  runOwnerGovernanceEvidenceGuard
+  runOwnerGovernanceEvidenceGuard,
+  validateOwnerGovernanceContract
 } from './guard-owner-governance-evidence.mjs';
 
 const requiredSections = [
@@ -69,6 +70,44 @@ function validContract(overrides = {}) {
     ...overrides
   };
 }
+
+test('owner-governance contract guard accepts runtime_release_ready=false (incomplete state)', async (t) => {
+  const errors = validateOwnerGovernanceContract(validContract({ runtime_release_ready: false }));
+  assert.deepEqual(errors, []);
+});
+
+test('owner-governance contract guard accepts runtime_release_ready=true when all conditions are satisfied', async (t) => {
+  const contract = validContract({
+    runtime_release_ready: true,
+    release_ready_conditions: [
+      { id: 'security_dependency_secret_scans', status: 'satisfied' },
+      { id: 'sbom_generated', status: 'satisfied' },
+      { id: 'checksums_generated', status: 'satisfied' }
+    ]
+  });
+  const errors = validateOwnerGovernanceContract(contract);
+  assert.deepEqual(errors, []);
+});
+
+test('owner-governance contract guard rejects runtime_release_ready=true when conditions are unsatisfied', async (t) => {
+  const contract = validContract({
+    runtime_release_ready: true,
+    release_ready_conditions: [
+      { id: 'security_dependency_secret_scans', status: 'satisfied' },
+      { id: 'sbom_generated', status: 'blocked' },
+      { id: 'checksums_generated', status: 'not_evaluated' }
+    ]
+  });
+  const errors = validateOwnerGovernanceContract(contract);
+  assert.ok(errors.some((error) => error.includes('requires all release_ready_conditions satisfied')));
+  assert.ok(errors.some((error) => error.includes('sbom_generated')));
+  assert.ok(errors.some((error) => error.includes('checksums_generated')));
+});
+
+test('owner-governance contract guard rejects non-boolean runtime_release_ready', async (t) => {
+  const errors = validateOwnerGovernanceContract(validContract({ runtime_release_ready: 'false' }));
+  assert.ok(errors.some((error) => error.includes('runtime_release_ready must be a boolean')));
+});
 
 test('guard-owner-governance-evidence reproducibility slice validates required sections', async (t) => {
   const evidence = validEvidence();
@@ -166,6 +205,77 @@ function validate(evidence = validEvidence(), contract = validContract()) {
   }).errors;
 }
 
+function readyEvidence(overrides = {}) {
+  return validEvidence({
+    release_ready: true,
+    runtime_release_ready: true,
+    fail_closed_reasons: [],
+    sections: {
+      branch_protection: section('satisfied'),
+      required_status_checks: section('satisfied'),
+      protected_tag_policy: section('satisfied', {
+        protected_tag_ruleset_count: 1
+      }),
+      remote_ci_workflow_provenance: section('satisfied'),
+      signature_or_integrity_authority: section('satisfied', {
+        owner_decision: {
+          path: 'docs/architecture/owner-integrity-authority-decision.json',
+          exists: true,
+          sha256: null
+        },
+        local_integrity_verification: {
+          path: '.brownie/release-evidence/integrity-verification.json',
+          exists: true,
+          sha256: null
+        },
+        local_checksum_verification_available: true
+      }),
+      independent_reviews: section('satisfied', {
+        owner_evidence: {
+          path: 'docs/architecture/owner-independent-review-evidence.json',
+          exists: false,
+          sha256: null
+        },
+        required_review_ids: [
+          ...requiredReviewIds
+        ],
+        approved_review_count: requiredReviewIds.length,
+        missing_review_ids: [],
+        github_review_provenance: requiredReviewIds.map((reviewId) => githubReviewProvenance(reviewId))
+      }),
+      oss_license_publish_posture: section('satisfied', {
+        owner_decision: {
+          path: 'docs/architecture/owner-oss-publication-decision.json',
+          exists: true,
+          sha256: null
+        },
+        license_file_present: true
+      })
+    },
+    ...overrides
+  });
+}
+
+function validateReadyEvidence(overrides = {}) {
+  const repoRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'brownie-owner-governance-ready-'));
+  try {
+    fs.mkdirSync(path.join(repoRoot, 'docs/architecture'), { recursive: true });
+    fs.writeFileSync(path.join(repoRoot, 'docs/architecture/owner-integrity-authority-decision.json'), '{}\n');
+    fs.writeFileSync(path.join(repoRoot, 'docs/architecture/owner-oss-publication-decision.json'), '{}\n');
+    fs.mkdirSync(path.join(repoRoot, '.brownie/release-evidence'), { recursive: true });
+    fs.writeFileSync(path.join(repoRoot, '.brownie/release-evidence/integrity-verification.json'), '{}\n');
+    return runOwnerGovernanceEvidenceGuard({
+      repoRoot,
+      contract: validContract(),
+      evidence: readyEvidence(overrides),
+      deploymentResult: fixtureDeploymentResult,
+      validateOperationalDocuments: false
+    }).errors;
+  } finally {
+    fs.rmSync(repoRoot, { recursive: true, force: true });
+  }
+}
+
 test('accepts fail-closed owner governance evidence', () => {
   assert.deepEqual(validate(), []);
 });
@@ -181,9 +291,20 @@ test('rejects missing owner governance operational documents', () => {
   assert(errors.some((error) => error.includes('owner-governance-operations.md must exist')));
 });
 
-test('rejects release ready claims from owner governance evidence', () => {
-  const errors = validate(validEvidence({ release_ready: true }));
-  assert(errors.some((error) => error.includes('must not declare release_ready true')));
+test('accepts fully satisfied owner governance evidence declaring release ready', () => {
+  assert.deepEqual(validateReadyEvidence(), []);
+});
+
+test('rejects release ready claims that still carry fail-closed reasons', () => {
+  const errors = validate(readyEvidence({ fail_closed_reasons: ['independent_reviews:not_completed'] }));
+  assert(errors.some((error) => error.includes('declaring release readiness must not carry fail_closed_reasons')));
+});
+
+test('rejects non-boolean release readiness flags in owner governance evidence', () => {
+  const errors = validate(validEvidence({ release_ready: 'true' }));
+  assert(errors.some((error) => error.includes('release_ready must be a boolean')));
+  const runtimeErrors = validate(validEvidence({ runtime_release_ready: 'false' }));
+  assert(runtimeErrors.some((error) => error.includes('runtime_release_ready must be a boolean')));
 });
 
 test('rejects missing fail-closed reasons for incomplete sections', () => {

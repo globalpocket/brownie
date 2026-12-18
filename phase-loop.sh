@@ -10586,6 +10586,72 @@ sys.exit(0)
 PY
 }
 
+classify_repair_feedback_mismatch() {
+  # Prints exactly one reason code explaining why an exit-76 run's repair
+  # feedback did not match the active claim and run.  The supervisor uses
+  # this to choose between consuming the persistent budget (feedback-level
+  # mismatch while a claim is active) and stopping blocked with a reason
+  # (no attributable claim).  Categories:
+  #   active_claim_missing     - no claimed/in_progress claim exists.
+  #   claim_status:<status>    - claim exists but is not active
+  #                              (e.g. integrity_blocked, quarantined).
+  #   feedback_missing         - feedback file absent.
+  #   feedback_unreadable      - claim or feedback exists but cannot be parsed.
+  #   feedback_stale_run       - feedback run_stamp differs from this run.
+  #   feedback_claim_mismatch  - feedback bound to a different claim.
+  #   feedback_unmatched       - matcher rejected for any other reason.
+  local status
+  status="$(claim_status 2>/dev/null || true)"
+  case "$status" in
+    claimed|in_progress)
+      ;;
+    "")
+      echo "active_claim_missing"
+      return 0
+      ;;
+    *)
+      echo "claim_status:$status"
+      return 0
+      ;;
+  esac
+  if [ ! -f "$TODO_REPAIR_FEEDBACK_FILE" ]; then
+    echo "feedback_missing"
+    return 0
+  fi
+  python3 - "$TODO_CLAIM_FILE" "$TODO_REPAIR_FEEDBACK_FILE" "$PHASE_LOOP_ACTIVE_RUN_STAMP" <<'PY'
+import json
+import sys
+
+try:
+    with open(sys.argv[1], encoding="utf-8") as handle:
+        claim = json.load(handle)
+except Exception:
+    print("feedback_unreadable")
+    sys.exit(0)
+try:
+    with open(sys.argv[2], encoding="utf-8") as handle:
+        feedback = json.load(handle)
+except Exception:
+    print("feedback_unreadable")
+    sys.exit(0)
+if not isinstance(claim, dict) or not isinstance(feedback, dict):
+    print("feedback_unreadable")
+    sys.exit(0)
+expected_run_stamp = sys.argv[3]
+if feedback.get("run_stamp") != expected_run_stamp:
+    print("feedback_stale_run")
+    sys.exit(0)
+claim_id = claim.get("claim_id")
+feedback_claim_id = feedback.get("claim_id")
+if (claim_id and feedback_claim_id and claim_id != feedback_claim_id) or (
+    claim_id and not feedback_claim_id
+):
+    print("feedback_claim_mismatch")
+    sys.exit(0)
+print("feedback_unmatched")
+PY
+}
+
 get_repair_retry_budget_remaining() {
   if [ ! -f "$TODO_REPAIR_RETRY_BUDGET_FILE" ]; then
     # No budget file means no budget initialized. This is NOT an error;
@@ -10597,10 +10663,33 @@ get_repair_retry_budget_remaining() {
   python3 - "$TODO_REPAIR_RETRY_BUDGET_FILE" "$TODO_CLAIM_FILE" <<'PY'
 import json
 import pathlib
+import re
 import sys
 
 budget_path = pathlib.Path(sys.argv[1])
 claim_path = pathlib.Path(sys.argv[2])
+
+
+def derive_todo_id(claim):
+    # Stable TODO contract identity rule, shared with the decrement path:
+    # explicit todo_id field first, then the checkbox marker in the first
+    # line of the selected TODO, then a truncated first line as fallback.
+    if not isinstance(claim, dict):
+        return ""
+    explicit = claim.get("todo_id")
+    if explicit is not None and not isinstance(explicit, (dict, list)):
+        text = str(explicit).strip()
+        if text:
+            return text[:120]
+    selected = claim.get("selected_todo")
+    if not isinstance(selected, str) or not selected.strip():
+        return ""
+    first_line = selected.splitlines()[0]
+    match = re.match(r"^\s*(?:[-*]|\d+[.)])\s+\[\s\]\s+([^:\s]+)", first_line)
+    if match:
+        return match.group(1)[:120]
+    return first_line.strip()[:80]
+
 
 try:
     with open(budget_path, encoding="utf-8") as handle:
@@ -10609,6 +10698,21 @@ except Exception as exc:
     # Budget file exists but is corrupt. This is a permanent failure.
     # Print a sentinel that signals corruption; caller must stop.
     print(f"corrupt:{exc}")
+    sys.exit(0)
+
+# Ledger schema validation: arrays, null documents, empty objects, and
+# wrong-typed fields are corruption, not "uninitialized".  Only a missing
+# file counts as fresh.  A pre-existing but unreadable ledger must stop
+# the supervisor before any further dispatch.
+if not isinstance(budget, dict):
+    print("corrupt:ledger_not_object")
+    sys.exit(0)
+if budget.get("schema_version") != 3:
+    print("corrupt:schema_mismatch")
+    sys.exit(0)
+ledger = budget.get("budgets")
+if not isinstance(ledger, dict):
+    print("corrupt:budgets_not_object")
     sys.exit(0)
 
 try:
@@ -10620,114 +10724,282 @@ except Exception:
     sys.exit(0)
 
 # Budget is scoped to TODO contract identifier (todo_id), NOT claim_id.
-# claim_id changes on every claim issuance; todo_id is stable.
-budget_todo_id = budget.get("todo_id")
-current_todo_id = claim.get("todo_id") or claim.get("selected_todo")
+# claim_id changes on every claim issuance; todo_id is stable across
+# claims, restarts, and re-planning, so A -> B -> A cannot resurrect the
+# budget for A.
+current_todo_id = derive_todo_id(claim)
 
-# If budget has no todo_id, it's from old schema. Treat as corrupt.
-if not budget_todo_id:
-    print("corrupt:missing_todo_id")
-    sys.exit(0)
-
-# If current claim has no todo_id, we can't match. Signal identity mismatch.
+# If current claim has no derivable todo_id, we can't match. Signal identity
+# mismatch so the caller stops instead of guessing a fresh budget.
 if not current_todo_id:
     print("identity_mismatch:no_current_todo_id")
     sys.exit(0)
 
-# If todo_id changed, the budget belongs to a previous TODO (e.g. the
-# previous TODO completed and a new one was claimed).  The stale budget
-# must NOT permanently block the new TODO: signal "stale budget" so the
-# caller treats it as a fresh budget.  The decrement path re-initializes
-# the budget file for the current TODO.
-if budget_todo_id != current_todo_id:
-    print(f"stale_todo:{budget_todo_id}!={current_todo_id}")
+
+def validate_entry(entry):
+    """Return (remaining, total_consumed) or None when the entry is corrupt."""
+    if not isinstance(entry, dict):
+        return None
+    remaining = entry.get("remaining")
+    if not isinstance(remaining, int) or isinstance(remaining, bool) or remaining < 0:
+        return None
+    total = entry.get("total_consumed", 0)
+    if not isinstance(total, int) or isinstance(total, bool) or total < 0:
+        return None
+    attempts = entry.get("consumed_attempts", [])
+    if not isinstance(attempts, list):
+        return None
+    return (remaining, total)
+
+
+entry = ledger.get(current_todo_id)
+validated = validate_entry(entry)
+if entry is not None and validated is None:
+    print("corrupt:entry_invalid")
     sys.exit(0)
 
-# Budget matches current TODO. Return remaining count.
-try:
-    remaining = int(budget.get("remaining", 0))
-except (TypeError, ValueError):
-    print("corrupt:remaining_not_int")
+# Surface-level replanning guard: when the same TODO contract fingerprint
+# already spent budget under a different todo_id spelling, the budget is
+# NOT fresh.  Reuse that entry so renaming or re-planning the TODO text
+# cannot resurrect the budget.
+claim_fingerprint = ""
+raw_fingerprint = claim.get("queue_fingerprint") if isinstance(claim, dict) else None
+if isinstance(raw_fingerprint, str) and re.fullmatch(r"[0-9a-f]{64}", raw_fingerprint):
+    claim_fingerprint = raw_fingerprint
+
+if entry is None and claim_fingerprint:
+    for other_id, other in ledger.items():
+        if other_id == current_todo_id:
+            continue
+        if not isinstance(other, dict):
+            continue
+        if other.get("contract_fingerprint") == claim_fingerprint:
+            validated = validate_entry(other)
+            if validated is None:
+                print("corrupt:entry_invalid")
+                sys.exit(0)
+            break
+
+# No ledger entry for this TODO contract yet: fresh budget (sentinel -1).
+if entry is None and validated is None:
+    print("-1")
     sys.exit(0)
 
-print(max(0, remaining))
+# Budget matches current TODO contract. Return remaining count.
+print(max(0, validated[0]))
 PY
 }
 
 decrement_repair_retry_budget() {
+  local attempt_id="${1:-}"
   local tmp_budget="$TODO_REPAIR_RETRY_BUDGET_FILE.$$.$RANDOM.tmp"
-  python3 - "$tmp_budget" "$TODO_CLAIM_FILE" "$TODO_REPAIR_RETRY_BUDGET_FILE" "$(now_utc)" <<'PY'
+  local baseline="${PHASE_LOOP_APPROVED_CONTROLLER_BASELINE:-}"
+  if [ -z "$baseline" ]; then
+    baseline="$(git -C "${ROOT_DIR:-.}" rev-parse HEAD 2>/dev/null || true)"
+  fi
+  python3 - "$tmp_budget" "$TODO_CLAIM_FILE" "$TODO_REPAIR_RETRY_BUDGET_FILE" "$(now_utc)" "$attempt_id" "$baseline" "$TODO_REPAIR_FEEDBACK_FILE" <<'PY'
 import json
+import os
 import pathlib
+import re
 import sys
+import time
 
 tmp_path = pathlib.Path(sys.argv[1])
 claim_path = pathlib.Path(sys.argv[2])
 budget_path = pathlib.Path(sys.argv[3])
 timestamp = sys.argv[4]
+raw_attempt_id = sys.argv[5]
+baseline = sys.argv[6]
+feedback_path = pathlib.Path(sys.argv[7])
 
+# Total budget per logical TODO contract, independent of failure cause.
+# Invariant for every entry: remaining + total_consumed == TOTAL_BUDGET.
+# A fresh entry is created with remaining = TOTAL_BUDGET - 1 and
+# total_consumed = 1 (the first consumption is recorded here), so after
+# ten decrements remaining reaches 0 and the eleventh dispatch is blocked.
+TOTAL_BUDGET = 10
+
+# Attempt-ID double-spend guard.  A well-formed attempt id (the run stamp)
+# identifies one dispatch uniquely; replaying the same id is a no-op.  If
+# the caller passes an empty or malformed id we mint a fallback id so the
+# decrement still consumes budget; only duplicate protection is lost.
+if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", raw_attempt_id):
+    attempt_id = raw_attempt_id
+else:
+    attempt_id = "fallback-%d-%d-%s" % (
+        int(time.time()),
+        os.getpid(),
+        os.urandom(4).hex(),
+    )
+
+
+def derive_todo_id(claim):
+    # Stable TODO contract identity rule, shared with the get path:
+    # explicit todo_id field first, then the checkbox marker in the first
+    # line of the selected TODO, then a truncated first line as fallback.
+    if not isinstance(claim, dict):
+        return ""
+    explicit = claim.get("todo_id")
+    if explicit is not None and not isinstance(explicit, (dict, list)):
+        text = str(explicit).strip()
+        if text:
+            return text[:120]
+    selected = claim.get("selected_todo")
+    if not isinstance(selected, str) or not selected.strip():
+        return ""
+    first_line = selected.splitlines()[0]
+    match = re.match(r"^\s*(?:[-*]|\d+[.)])\s+\[\s\]\s+([^:\s]+)", first_line)
+    if match:
+        return match.group(1)[:120]
+    return first_line.strip()[:80]
+
+
+def normalize_failure_causes():
+    # Deterministic cause keys from the repair feedback.  A missing or
+    # corrupt feedback never blocks consumption: it degrades to
+    # {"unclassified": 1} so the total budget still converges.
+    try:
+        with open(feedback_path, encoding="utf-8") as handle:
+            feedback = json.load(handle)
+    except Exception:
+        return {"unclassified": 1}
+    if not isinstance(feedback, dict):
+        return {"unclassified": 1}
+    verification = feedback.get("verification")
+    if not isinstance(verification, dict):
+        return {"unclassified": 1}
+    causes = {}
+
+    def add(prefix, value):
+        if not isinstance(value, str):
+            return
+        key = re.sub(r"[^A-Za-z0-9_.:-]", "_", value.strip())[:64]
+        if key:
+            causes[prefix + key] = causes.get(prefix + key, 0) + 1
+
+    latest = verification.get("latest_provider_failure")
+    if isinstance(latest, dict):
+        add("failure_class:", latest.get("failure_class"))
+    add("repair_hint:", verification.get("repair_hint"))
+    if not causes:
+        return {"unclassified": 1}
+    return causes
+
+
+# The claim is required: without it we cannot attribute the consumption.
+# A missing or unreadable claim is a permanent failure, not a fresh start.
 try:
     with open(claim_path, encoding="utf-8") as handle:
         claim = json.load(handle)
 except Exception:
-    # Can't decrement without a claim, skip.
-    sys.exit(0)
-
-# Budget is scoped to TODO contract identifier (todo_id), NOT claim_id.
-# claim_id changes on every claim issuance; todo_id is stable across claims.
-todo_id = claim.get("todo_id") or claim.get("selected_todo")
-if not todo_id:
-    # Can't determine TODO identity. Skip decrement.
-    sys.exit(0)
-
-# Read current budget.
-budget = {}
-try:
-    with open(budget_path, encoding="utf-8") as handle:
-        budget = json.load(handle)
-except Exception:
-    # No budget file or corrupt. This is initialization, not corruption.
-    # We only initialize if the file doesn't exist or is empty.
-    pass
-
-# If budget exists but has no todo_id, it's from old schema or corrupt.
-# Do NOT reset; this is a permanent failure. Exit with error.
-if budget and not budget.get("todo_id"):
     sys.exit(1)
 
-# If budget exists and todo_id differs, the budget belongs to a previous
-# TODO (for example the previous TODO completed and a new one was
-# claimed).  Re-initialize the budget for the current TODO instead of
-# failing permanently; the stale budget must not block the new TODO.
-if budget and budget.get("todo_id") != todo_id:
-    budget = {}
+todo_id = derive_todo_id(claim)
+if not todo_id:
+    sys.exit(1)
 
-# Initialize or decrement.
-# First initialization sets remaining=9, so exactly 10 retries are allowed
-# (10 → 9, 9 → 8, …, 1 → 0, then the 11th attempt finds remaining=0).
-if not budget:
-    budget = {
-        "schema_version": 2,
-        "todo_id": todo_id,
-        "remaining": 9,
-        "created_at": timestamp,
-    }
-else:
+claim_fingerprint = ""
+raw_fingerprint = claim.get("queue_fingerprint")
+if isinstance(raw_fingerprint, str) and re.fullmatch(r"[0-9a-f]{64}", raw_fingerprint):
+    claim_fingerprint = raw_fingerprint
+
+# Load the persistent ledger.  Only a missing file is fresh; anything
+# unreadable or schema-inconsistent is corruption and must stop the
+# supervisor before further dispatch, never re-initialize.
+if budget_path.exists():
     try:
-        budget["remaining"] = max(0, int(budget.get("remaining", 10)) - 1)
-    except (TypeError, ValueError):
-        # Corrupt remaining field. Do not reset.
+        with open(budget_path, encoding="utf-8") as handle:
+            document = json.load(handle)
+    except Exception:
         sys.exit(1)
+else:
+    document = {"schema_version": 3, "budgets": {}}
 
-budget["last_decrement_at"] = timestamp
+if not isinstance(document, dict) or document.get("schema_version") != 3:
+    sys.exit(1)
+ledger = document.get("budgets")
+if not isinstance(ledger, dict):
+    sys.exit(1)
 
-tmp_path.write_text(json.dumps(budget, indent=2), encoding="utf-8")
-tmp_path.replace(budget_path)
+# Prefer the entry keyed by todo_id; fall back to any entry carrying the
+# same contract fingerprint so a renamed or re-planned TODO cannot
+# resurrect spent budget under a new todo_id spelling (A -> B -> A guard).
+entry = ledger.get(todo_id)
+if entry is None and claim_fingerprint:
+    for other_id, other in ledger.items():
+        if other_id == todo_id:
+            continue
+        if isinstance(other, dict) and other.get("contract_fingerprint") == claim_fingerprint:
+            entry = other
+            break
+if entry is not None and not isinstance(entry, dict):
+    sys.exit(1)
+
+if entry is None:
+    # First consumption for this TODO contract.
+    entry = {
+        "remaining": TOTAL_BUDGET - 1,
+        "contract_fingerprint": claim_fingerprint,
+        "baseline": baseline,
+        "failure_causes": normalize_failure_causes(),
+        "consumed_attempts": [attempt_id],
+        "total_consumed": 1,
+        "created_at": timestamp,
+        "last_decrement_at": timestamp,
+    }
+    ledger[todo_id] = entry
+else:
+    remaining = entry.get("remaining")
+    total = entry.get("total_consumed", 0)
+    attempts = entry.get("consumed_attempts", [])
+    causes = entry.get("failure_causes", {})
+    if (
+        not isinstance(remaining, int)
+        or isinstance(remaining, bool)
+        or remaining < 0
+        or not isinstance(total, int)
+        or isinstance(total, bool)
+        or total < 0
+        or not isinstance(attempts, list)
+        or not isinstance(causes, dict)
+    ):
+        # Corrupt entry fields: stop before any further execution.
+        sys.exit(1)
+    if attempt_id in attempts:
+        # Same attempt already consumed budget; do not double-charge.
+        sys.exit(0)
+    if remaining <= 0 or total >= TOTAL_BUDGET:
+        # Logic error: the caller checks remaining before dispatching, so
+        # reaching here means the ledger and dispatch disagree.  Fail
+        # permanently instead of silently resetting.
+        sys.exit(1)
+    entry["remaining"] = remaining - 1
+    entry["total_consumed"] = total + 1
+    entry["consumed_attempts"] = (list(attempts) + [attempt_id])[-64:]
+    entry["last_decrement_at"] = timestamp
+    if claim_fingerprint and not entry.get("contract_fingerprint"):
+        entry["contract_fingerprint"] = claim_fingerprint
+    for cause_key, count in normalize_failure_causes().items():
+        entry["failure_causes"][cause_key] = entry["failure_causes"].get(cause_key, 0) + count
+
+document["budgets"] = ledger
+try:
+    tmp_path.write_text(json.dumps(document, indent=2), encoding="utf-8")
+    tmp_path.replace(budget_path)
+except Exception:
+    # Persist failure is permanent; never leave a half-written ledger.
+    try:
+        tmp_path.unlink()
+    except Exception:
+        pass
+    sys.exit(1)
 PY
   local rc=$?
   if [ "$rc" -ne 0 ]; then
-    # Decrement failed (corrupt budget, identity mismatch, etc.).
-    # This is a permanent failure; do not retry.
+    # Decrement failed (corrupt ledger, missing claim, persist failure,
+    # or budget logic error).  This is a permanent failure; the caller
+    # must stop without retrying or re-initializing.
     printf '%s repair_retry_budget_permanent_failure rc=%s\n' "$(now_utc)" "$rc" >> "$SUPERVISOR_LOG"
     return 1
   fi
@@ -23151,15 +23423,9 @@ supervise() {
       case "$pre_dispatch_budget" in
         corrupt:*|claim_missing|identity_mismatch:*)
           # Permanent failure: corrupt budget, missing claim, or identity mismatch.
-          printf '%s repair_retry_budget_permanent_error pre_dispatch value=%s\n' "$(now_utc)" "$pre_dispatch_budget" >> "$SUPERVISOR_LOG"
+          printf '%s repair_retry_budget_permanent_error_pre_dispatch value=%s\n' "$(now_utc)" "$pre_dispatch_budget" >> "$SUPERVISOR_LOG"
           write_status "blocked" "Repair retry budget unavailable: $pre_dispatch_budget" "" "76" "$CONSECUTIVE_FAILURES"
           exit 76
-          ;;
-        stale_todo:*)
-          # Budget belongs to a previous TODO; the current TODO gets a
-          # fresh budget.  Not a failure — proceed to dispatch.  The
-          # decrement path re-initializes the budget file on first use.
-          printf '%s repair_retry_budget_stale_todo_pre_dispatch value=%s\n' "$(now_utc)" "$pre_dispatch_budget" >> "$SUPERVISOR_LOG"
           ;;
         0)
           printf '%s repair_retry_budget_exhausted_pre_dispatch exit_code=76 budget_remaining=0\n' "$(now_utc)" >> "$SUPERVISOR_LOG"
@@ -23211,19 +23477,13 @@ supervise() {
             write_status "blocked" "Repair retry budget unavailable: $budget_remaining" "" "76" "$CONSECUTIVE_FAILURES"
             exit 76
             ;;
-          stale_todo:*)
-            # Budget belongs to a previous TODO; the current TODO gets a
-            # fresh budget.  decrement_repair_retry_budget below
-            # re-initializes the budget file for the current TODO.
-            printf '%s repair_retry_budget_stale_todo run_status=%s value=%s\n' "$(now_utc)" "$run_status" "$budget_remaining" >> "$SUPERVISOR_LOG"
-            ;;
           0)
             printf '%s repair_retry_budget_exhausted run_status=%s budget_remaining=0\n' "$(now_utc)" "$run_status" >> "$SUPERVISOR_LOG"
             write_status "blocked" "Repair retry budget exhausted for claim after repeated terminal failures." "" "$run_status" "$CONSECUTIVE_FAILURES"
             exit 76
             ;;
         esac
-        decrement_repair_retry_budget
+        decrement_repair_retry_budget "$PHASE_LOOP_ACTIVE_RUN_STAMP"
         local decrement_rc=$?
         if [ "$decrement_rc" -ne 0 ]; then
           # decrement_repair_retry_budget already logged the permanent failure.
@@ -23232,6 +23492,46 @@ supervise() {
         fi
         CONSECUTIVE_FAILURES=0
         printf '%s repair_feedback_retry_scheduled run_status=%s run_stamp=%s budget_remaining=%s\n' "$(now_utc)" "$run_status" "$PHASE_LOOP_ACTIVE_RUN_STAMP" "$budget_remaining" >> "$SUPERVISOR_LOG"
+        interruptible_sleep "$PHASE_LOOP_INTERVAL_SECONDS" || true
+        continue
+      fi
+      if [ "$run_status" -eq 76 ]; then
+        # Exit 76 with a missing, stale, or mismatched repair feedback must
+        # not fall into the unbounded backoff path.  When no active claim
+        # makes the failure attributable, stop blocked with the reason.  When
+        # a claim is active, the mismatch is a per-TODO repair-budget event:
+        # consume the persistent ledger (bounded by TOTAL_BUDGET) so the
+        # supervisor still stops after a finite number of dispatches.
+        local mismatch_reason
+        mismatch_reason="$(classify_repair_feedback_mismatch)"
+        case "$mismatch_reason" in
+          active_claim_missing|claim_status:*)
+            printf '%s repair_feedback_unattributable exit_code=76 reason=%s\n' "$(now_utc)" "$mismatch_reason" >> "$SUPERVISOR_LOG"
+            write_status "blocked" "Exit 76 without an attributable active claim ($mismatch_reason); not retrying." "" "76" "$CONSECUTIVE_FAILURES"
+            exit 76
+            ;;
+        esac
+        local mismatch_budget
+        mismatch_budget="$(get_repair_retry_budget_remaining)"
+        case "$mismatch_budget" in
+          corrupt:*|claim_missing|identity_mismatch:*)
+            printf '%s repair_retry_budget_permanent_error run_status=%s mismatch=%s value=%s\n' "$(now_utc)" "$run_status" "$mismatch_reason" "$mismatch_budget" >> "$SUPERVISOR_LOG"
+            write_status "blocked" "Repair retry budget unavailable: $mismatch_budget" "" "76" "$CONSECUTIVE_FAILURES"
+            exit 76
+            ;;
+          0)
+            printf '%s repair_retry_budget_exhausted run_status=%s mismatch=%s\n' "$(now_utc)" "$run_status" "$mismatch_reason" >> "$SUPERVISOR_LOG"
+            write_status "blocked" "Repair retry budget exhausted while repair feedback stayed unmatched ($mismatch_reason)." "" "76" "$CONSECUTIVE_FAILURES"
+            exit 76
+            ;;
+        esac
+        if ! decrement_repair_retry_budget "$PHASE_LOOP_ACTIVE_RUN_STAMP"; then
+          # decrement_repair_retry_budget already logged the permanent failure.
+          write_status "blocked" "Repair retry budget decrement failed for unmatched feedback ($mismatch_reason)." "" "76" "$CONSECUTIVE_FAILURES"
+          exit 76
+        fi
+        CONSECUTIVE_FAILURES=0
+        printf '%s repair_feedback_mismatch_retry_scheduled run_status=%s mismatch=%s run_stamp=%s\n' "$(now_utc)" "$run_status" "$mismatch_reason" "$PHASE_LOOP_ACTIVE_RUN_STAMP" >> "$SUPERVISOR_LOG"
         interruptible_sleep "$PHASE_LOOP_INTERVAL_SECONDS" || true
         continue
       fi

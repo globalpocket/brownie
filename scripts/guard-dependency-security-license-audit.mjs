@@ -126,9 +126,20 @@ export function validateDependencySecurityLicenseAuditEvidence(evidence, options
   requireValue(evidence.evidence_id === 'brownie-dependency-security-license-audit-v1', errors, 'dependency audit evidence_id must match.');
   requireValue(evidence.phase === 'RRP-8.5', errors, 'dependency audit evidence phase must be RRP-8.5.');
   requireValue(evidence.repository === expectedRepository, errors, 'dependency audit evidence repository must match the configured deployment repository.');
-  requireValue(evidence.release_ready === false, errors, 'dependency audit evidence must not declare release_ready true.');
-  requireValue(evidence.runtime_release_ready === false, errors, 'dependency audit evidence must not declare runtime_release_ready true.');
+  // Dual-mode (P0-4): do not force readiness flags to false; validate the
+  // declared state instead. An unsatisfied check below still forces a matching
+  // fail_closed_reasons entry.
+  requireValue(typeof evidence.release_ready === 'boolean', errors, 'dependency audit evidence release_ready must be a boolean.');
+  requireValue(typeof evidence.runtime_release_ready === 'boolean', errors, 'dependency audit evidence runtime_release_ready must be a boolean.');
   requireValue(Array.isArray(evidence.fail_closed_reasons), errors, 'dependency audit evidence must include fail_closed_reasons.');
+  const failClosedReasons = Array.isArray(evidence.fail_closed_reasons) ? evidence.fail_closed_reasons : [];
+  if (evidence.release_ready === true || evidence.runtime_release_ready === true) {
+    requireValue(
+      failClosedReasons.length === 0,
+      errors,
+      'dependency audit evidence declaring release readiness must not carry fail_closed_reasons.'
+    );
+  }
   requireValue(
     Array.isArray(evidence.required_checks) && requiredCheckIds.every((id) => evidence.required_checks.includes(id)),
     errors,

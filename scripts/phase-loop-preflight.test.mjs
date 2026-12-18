@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 
 import { duplicateJsonKeys, validatePhaseLoopPreflight } from './phase-loop-preflight.mjs';
@@ -1317,6 +1317,24 @@ test('audit ancestry rejects a real tree object used as the audited commit', () 
   const result = validateAuditedFixture(repo);
   assert.equal(result.valid, false);
   assert(result.errors.some(error => error.code === 'readiness_audit_main_commit_unresolved'), JSON.stringify(result.errors));
+});
+
+test('audit ancestry reports a shallow checkout explicitly instead of an ambiguous unresolved commit', () => {
+  const repo = makeRepo();
+  const auditedCommit = JSON.parse(fs.readFileSync(path.join(repo, 'docs/architecture/runtime-release-readiness-audit.json'), 'utf8')).audited_main_commit;
+  // A local-path clone ignores --depth, so clone through file:// to force a real shallow clone.
+  const fullClone = fs.mkdtempSync(path.join(os.tmpdir(), 'brownie-phase-loop-preflight-full-'));
+  execFileSync('git', ['clone', pathToFileURL(repo).href, fullClone], { stdio: 'ignore' });
+  assert.equal(validateAuditedFixture(fullClone).valid, true, 'the same fixture must validate when history is complete');
+
+  const shallowClone = fs.mkdtempSync(path.join(os.tmpdir(), 'brownie-phase-loop-preflight-shallow-'));
+  execFileSync('git', ['clone', '--depth=1', pathToFileURL(repo).href, shallowClone], { stdio: 'ignore' });
+  const result = validateAuditedFixture(shallowClone);
+  assert.equal(result.valid, false);
+  assert.deepEqual(result.errors.map(error => error.code), ['shallow_repository_history_incomplete']);
+  assert.equal(result.errors[0].actual, auditedCommit);
+  assert.match(result.errors[0].message, /shallow clone/i);
+  assert.match(result.errors[0].message, /fetch-depth: 0/u);
 });
 
 test('audit ancestry rejects a present but unrelated root commit', () => {

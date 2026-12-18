@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "targets": [
+    {
+      "id": "linux-x64",
+      "kind": "local",
+      "required": true
+    }
+  ]
+}

@@ -426,9 +426,20 @@ export function validateRuntimeOperationalEvidence(evidence, options = {}) {
   requireValue(evidence.schema_version === 1, errors, 'runtime operational evidence schema_version must be 1.');
   requireValue(evidence.evidence_id === 'brownie-runtime-operational-evidence-v1', errors, 'runtime operational evidence_id must match.');
   requireValue(evidence.repository === expectedRepository, errors, 'runtime operational evidence repository must match the configured deployment repository.');
-  requireValue(evidence.release_ready === false, errors, 'runtime operational evidence must not declare release_ready true.');
-  requireValue(evidence.runtime_release_ready === false, errors, 'runtime operational evidence must not declare runtime_release_ready true.');
+  // Dual-mode (P0-4): do not force readiness flags to false; validate the
+  // declared state instead. An unsatisfied section below still forces a matching
+  // fail_closed_reasons entry.
+  requireValue(typeof evidence.release_ready === 'boolean', errors, 'runtime operational evidence release_ready must be a boolean.');
+  requireValue(typeof evidence.runtime_release_ready === 'boolean', errors, 'runtime operational evidence runtime_release_ready must be a boolean.');
   requireValue(Array.isArray(evidence.fail_closed_reasons), errors, 'runtime operational evidence must include fail_closed_reasons.');
+  const failClosedReasons = Array.isArray(evidence.fail_closed_reasons) ? evidence.fail_closed_reasons : [];
+  if (evidence.release_ready === true || evidence.runtime_release_ready === true) {
+    requireValue(
+      failClosedReasons.length === 0,
+      errors,
+      'runtime operational evidence declaring release readiness must not carry fail_closed_reasons.'
+    );
+  }
   if (Object.hasOwn(evidence, 'fail_closed')) {
     requireValue(evidence.fail_closed === true, errors, 'runtime operational evidence fail_closed must be true.');
   }

@@ -1350,13 +1350,24 @@ fn try_acquire_mcp_tool_approval_claim_lock(
             p.push(".lock");
             std::path::PathBuf::from(p)
         };
-        if guard_path.exists() {
-            return Ok(None);
-        }
-        let guard = match fs::File::create(&guard_path) {
+        // The guard file must be acquired with an atomic create: a
+        // exists()-then-create probe lets two threads both pass the check
+        // before either creates the file, handing out the "lock" twice and
+        // corrupting the approval claim state machine. `create_new` is the
+        // single atomic decision point. Transient Windows sharing /
+        // delete-pending errors (another thread's guard removal in flight)
+        // are treated as "held" so the caller retries until its deadline,
+        // matching the brownie-store admission-lock behavior.
+        let guard = match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&guard_path)
+        {
             Ok(g) => g,
             Err(error) => {
-                if error.kind() == std::io::ErrorKind::AlreadyExists {
+                if error.kind() == std::io::ErrorKind::AlreadyExists
+                    || brownie_store::is_transient_lock_error(&error)
+                {
                     return Ok(None);
                 }
                 return Err(error)
@@ -2644,7 +2655,9 @@ pub(super) fn append_tool_intent_events(
         let reason = runtime_plan_rejection_reason
             .or(runtime_rejection_reason)
             .or(workspace_write_rejection_reason)
-            .or(workspace_read_rejection_reason.as_deref())
+            .or(workspace_read_rejection_reason
+                .as_ref()
+                .map(|rejection| rejection.reason.as_str()))
             .unwrap_or(decision.reason.as_str());
         let mut payload = json!({
             "tool_id": decision.tool_id,
@@ -2654,7 +2667,8 @@ pub(super) fn append_tool_intent_events(
             "request_reason": metadata_privacy::redact_text(&decision.request_reason),
             "input_summary": summarize_intent_input(&decision.input),
         });
-        if workspace_read_rejection_reason.is_some() {
+        if let Some(rejection) = workspace_read_rejection_reason.as_ref() {
+            payload["code"] = json!(rejection.code);
             payload["progress_outcome"] = json!({
                 "status": "replan_required",
                 "reason_code": "workspace_read_not_admitted",
@@ -2862,6 +2876,43 @@ pub(super) fn handle_approved_workspace_intents(
     Ok(())
 }
 
+/// Typed denial codes carried on `workspace.read` intent-denial ledger events.
+///
+/// Recovery decisions key off these codes instead of re-matching reason prose.
+/// The human-readable `reason` string is preserved for ledger readability and
+/// read compatibility with entries written before these codes existed.
+pub(super) const WORKSPACE_READ_REJECTION_CODE_CONSTRAINT_DENIED: &str =
+    "workspace_read_constraint_denied";
+pub(super) const WORKSPACE_READ_REJECTION_CODE_BUDGET_EXHAUSTED: &str =
+    "workspace_read_budget_exhausted";
+pub(super) const WORKSPACE_READ_REJECTION_CODE_TRUNCATED_REPEAT: &str =
+    "workspace_read_truncated_repeat";
+pub(super) const WORKSPACE_READ_REJECTION_CODE_ADDITIONAL_NOT_PROGRESS: &str =
+    "workspace_read_additional_not_progress";
+
+/// Every typed code the Runtime can emit for a `workspace.read` intent denial.
+pub(super) const WORKSPACE_READ_REJECTION_CODES: &[&str] = &[
+    WORKSPACE_READ_REJECTION_CODE_CONSTRAINT_DENIED,
+    WORKSPACE_READ_REJECTION_CODE_BUDGET_EXHAUSTED,
+    WORKSPACE_READ_REJECTION_CODE_TRUNCATED_REPEAT,
+    WORKSPACE_READ_REJECTION_CODE_ADDITIONAL_NOT_PROGRESS,
+];
+
+/// Subset of [`WORKSPACE_READ_REJECTION_CODES`] after which a follow-up attempt
+/// can still make progress. Mirrors the legacy reason-prose pattern that
+/// `is_recoverable_workspace_read_denial_for_followup` matched before typed
+/// codes existed.
+pub(super) const RECOVERABLE_WORKSPACE_READ_REJECTION_CODES: &[&str] =
+    &[WORKSPACE_READ_REJECTION_CODE_ADDITIONAL_NOT_PROGRESS];
+
+/// A Runtime denial of a `workspace.read` intent: a typed code for downstream
+/// recovery decisions plus the original human-readable reason.
+#[derive(Debug, Clone)]
+pub(super) struct WorkspaceReadRejection {
+    pub(super) code: &'static str,
+    pub(super) reason: String,
+}
+
 pub(super) fn workspace_write_constraint_rejection_reason(
     record: &brownie_protocol::TaskRecord,
     input: &Value,
@@ -2889,13 +2940,15 @@ pub(super) fn workspace_read_constraint_rejection_reason(
     store: &BrownieStore,
     record: &brownie_protocol::TaskRecord,
     path: &str,
-) -> anyhow::Result<Option<String>> {
+) -> anyhow::Result<Option<WorkspaceReadRejection>> {
     if let Some(constraints) = &record.execution_constraints {
         if !constraints.allows_read(path) {
-            return Ok(Some(
-                "task_execution_constraint_denied: workspace read exceeds admitted restrictions"
-                    .into(),
-            ));
+            return Ok(Some(WorkspaceReadRejection {
+                code: WORKSPACE_READ_REJECTION_CODE_CONSTRAINT_DENIED,
+                reason:
+                    "task_execution_constraint_denied: workspace read exceeds admitted restrictions"
+                        .to_string(),
+            }));
         }
         if constraints.max_workspace_reads.is_some() {
             let completed = store
@@ -2914,9 +2967,11 @@ pub(super) fn workspace_read_constraint_rejection_reason(
                 })
                 .count() as u64;
             if constraints.read_budget_exhausted(completed) {
-                return Ok(Some(
-                    "task_execution_constraint_denied: workspace read budget exhausted".into(),
-                ));
+                return Ok(Some(WorkspaceReadRejection {
+                    code: WORKSPACE_READ_REJECTION_CODE_BUDGET_EXHAUSTED,
+                    reason: "task_execution_constraint_denied: workspace read budget exhausted"
+                        .to_string(),
+                }));
             }
         }
     }
@@ -2927,7 +2982,7 @@ fn workspace_read_intent_runtime_rejection_reason(
     store: &BrownieStore,
     record: &brownie_protocol::TaskRecord,
     input: &Value,
-) -> anyhow::Result<Option<String>> {
+) -> anyhow::Result<Option<WorkspaceReadRejection>> {
     if record.execution_constraints.is_some() {
         // Tool reads and recovery excerpts share the persisted task-local budget.
         // Goal text cannot add a second interpretation of the typed policy.
@@ -2943,14 +2998,18 @@ fn workspace_read_intent_runtime_rejection_reason(
     // Duplicate read detection applies regardless of structured constraints.
     if run_has_workspace_read_for_same_path_without_write_proposal(store, record, input)? {
         if let Some(offset_bytes) = truncated_workspace_read_next_offset(store, record, input)? {
-            return Ok(Some(format!(
-                "The prior workspace.read range was truncated. Do not repeat it: request exactly one workspace.read for the same path with input.offset_bytes={offset_bytes}, then request workspace.write using that range and its content_sha256."
-            )));
+            return Ok(Some(WorkspaceReadRejection {
+                code: WORKSPACE_READ_REJECTION_CODE_TRUNCATED_REPEAT,
+                reason: format!(
+                    "The prior workspace.read range was truncated. Do not repeat it: request exactly one workspace.read for the same path with input.offset_bytes={offset_bytes}, then request workspace.write using that range and its content_sha256."
+                ),
+            }));
         }
-        return Ok(Some(
-            "Additional workspace.read is not progress under the current read budget; use the verified context or revise the inputs or objective."
+        return Ok(Some(WorkspaceReadRejection {
+            code: WORKSPACE_READ_REJECTION_CODE_ADDITIONAL_NOT_PROGRESS,
+            reason: "Additional workspace.read is not progress under the current read budget; use the verified context or revise the inputs or objective."
                 .to_string(),
-        ));
+        }));
     }
     Ok(None)
 }
@@ -5685,14 +5744,18 @@ mod mcp_approval_lock_tests {
             .unwrap()
             .iter()
             .any(|event| event.kind == LedgerEventKind::WorkspacePatchProposed));
-        assert!(workspace_read_intent_runtime_rejection_reason(
+        let rejection = workspace_read_intent_runtime_rejection_reason(
             &store,
             &record,
-            &json!({"path": "other.txt"})
+            &json!({"path": "other.txt"}),
         )
         .unwrap()
-        .unwrap()
-        .contains("budget exhausted"));
+        .expect("read denial");
+        assert_eq!(
+            rejection.code,
+            WORKSPACE_READ_REJECTION_CODE_BUDGET_EXHAUSTED
+        );
+        assert!(rejection.reason.contains("budget exhausted"));
     }
 
     #[test]
@@ -5771,14 +5834,18 @@ mod mcp_approval_lock_tests {
                 ),
                 "admitted read must actually execute"
             );
-            assert!(workspace_read_intent_runtime_rejection_reason(
+            let rejection = workspace_read_intent_runtime_rejection_reason(
                 &store,
                 &record,
-                &json!({"path":"notes.txt"})
+                &json!({"path":"notes.txt"}),
             )
             .unwrap()
-            .unwrap()
-            .contains("budget exhausted"));
+            .expect("read denial");
+            assert_eq!(
+                rejection.code,
+                WORKSPACE_READ_REJECTION_CODE_BUDGET_EXHAUSTED
+            );
+            assert!(rejection.reason.contains("budget exhausted"));
         }
     }
 
@@ -6108,15 +6175,20 @@ mod mcp_approval_lock_tests {
             ..Default::default()
         });
 
-        let reason = workspace_read_intent_runtime_rejection_reason(
+        let rejection = workspace_read_intent_runtime_rejection_reason(
             &store,
             &record,
             &json!({"path": "scripts/release-gate.mjs"}),
         )
-        .expect("intent rejection");
+        .expect("intent rejection")
+        .expect("read denial");
 
-        assert!(reason
-            .expect("reason")
+        assert_eq!(
+            rejection.code,
+            WORKSPACE_READ_REJECTION_CODE_CONSTRAINT_DENIED
+        );
+        assert!(rejection
+            .reason
             .contains("task_execution_constraint_denied"));
     }
 
@@ -6134,16 +6206,21 @@ mod mcp_approval_lock_tests {
             ..Default::default()
         });
 
-        let reason = workspace_read_intent_runtime_rejection_reason(
+        let rejection = workspace_read_intent_runtime_rejection_reason(
             &store,
             &record,
             &json!({"path": "docs/architecture/runtime-release-readiness-audit.json"}),
         )
         .expect("intent rejection")
-        .expect("reason");
+        .expect("read denial");
 
-        assert!(reason.contains("task_execution_constraint_denied"));
-        assert!(reason.contains("task_execution_constraint_denied"));
+        assert_eq!(
+            rejection.code,
+            WORKSPACE_READ_REJECTION_CODE_CONSTRAINT_DENIED
+        );
+        assert!(rejection
+            .reason
+            .contains("task_execution_constraint_denied"));
     }
 
     #[test]
@@ -6169,7 +6246,7 @@ mod mcp_approval_lock_tests {
         )
         .expect("intent rejection");
 
-        assert_eq!(reason, None);
+        assert!(reason.is_none());
     }
 
     #[test]
@@ -6192,7 +6269,7 @@ mod mcp_approval_lock_tests {
         )
         .expect("intent rejection");
 
-        assert_eq!(reason, None);
+        assert!(reason.is_none());
     }
 
     #[test]
@@ -6218,7 +6295,7 @@ mod mcp_approval_lock_tests {
         )
         .expect("intent rejection");
 
-        assert_eq!(reason, None);
+        assert!(reason.is_none());
     }
 
     #[test]
@@ -6235,16 +6312,21 @@ mod mcp_approval_lock_tests {
             ..Default::default()
         });
 
-        let reason = workspace_read_intent_runtime_rejection_reason(
+        let rejection = workspace_read_intent_runtime_rejection_reason(
             &store,
             &record,
             &json!({"path": "README.md"}),
         )
         .expect("intent rejection")
-        .expect("reason");
+        .expect("read denial");
 
-        assert!(reason.contains("task_execution_constraint_denied"));
-        assert!(reason.contains("task_execution_constraint_denied"));
+        assert_eq!(
+            rejection.code,
+            WORKSPACE_READ_REJECTION_CODE_CONSTRAINT_DENIED
+        );
+        assert!(rejection
+            .reason
+            .contains("task_execution_constraint_denied"));
     }
 
     #[test]
@@ -6386,7 +6468,11 @@ mod mcp_approval_lock_tests {
         )
         .expect("reason")
         .expect("repeat must be rejected");
-        assert!(repeated.contains("offset_bytes=65536"));
+        assert_eq!(
+            repeated.code,
+            WORKSPACE_READ_REJECTION_CODE_TRUNCATED_REPEAT
+        );
+        assert!(repeated.reason.contains("offset_bytes=65536"));
 
         let ranged = workspace_read_intent_runtime_rejection_reason(
             &store,
@@ -6395,5 +6481,78 @@ mod mcp_approval_lock_tests {
         )
         .expect("reason");
         assert!(ranged.is_none());
+    }
+
+    #[cfg(not(unix))]
+    #[test]
+    fn mcp_tool_approval_claim_guard_file_blocks_acquisition() {
+        // Regression for the Windows-only claim-lock TOCTOU: acquisition used
+        // an exists()-then-File::create probe, and File::create never reports
+        // AlreadyExists, so two threads could both "hold" the guard and both
+        // claim the same approval. The guard file must be the single atomic
+        // decision point: an existing guard file always blocks acquisition.
+        let temp = tempfile::tempdir().expect("temp dir");
+        let store = BrownieStore::new(temp.path());
+        let record = test_task_record();
+        let lock_name = "c".repeat(64);
+        let binding = json!({"approval_fingerprint": format!("sha256:{lock_name}")});
+        let run_dir = store.tasks().run_dir(&record.run_id);
+        fs::create_dir_all(&run_dir).expect("run dir");
+        let mut guard_path =
+            mcp_tool_approval_claim_lock_path(&run_dir, &lock_name).into_os_string();
+        guard_path.push(".lock");
+        fs::write(&guard_path, b"held-by-concurrent-thread").expect("seed guard file");
+
+        let acquired = try_acquire_mcp_tool_approval_claim_lock(&store, &record, &binding)
+            .expect("acquisition attempt must not fail on a held guard");
+        assert!(
+            acquired.is_none(),
+            "an existing guard file must block acquisition: {}",
+            guard_path.to_string_lossy()
+        );
+    }
+
+    #[test]
+    fn mcp_tool_approval_claim_lock_is_exclusive_under_concurrent_acquisition() {
+        // Stress the claim-lock primitive the same way the end-to-end
+        // concurrent approval test drives it: hammer acquire/release from
+        // several threads and prove the lock is never handed out twice. With
+        // the old exists()-then-create probe on Windows this overlaps (or
+        // aborts on a delete-pending error); atomic create_new cannot.
+        let temp = tempfile::tempdir().expect("temp dir");
+        let store = std::sync::Arc::new(BrownieStore::new(temp.path()));
+        let lock_name = "d".repeat(64);
+        let binding = json!({"approval_fingerprint": format!("sha256:{lock_name}")});
+        let holders = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let handles: Vec<_> = (0..4)
+            .map(|_| {
+                let store = std::sync::Arc::clone(&store);
+                let binding = binding.clone();
+                let holders = std::sync::Arc::clone(&holders);
+                std::thread::spawn(move || {
+                    let record = test_task_record();
+                    for _ in 0..200 {
+                        match try_acquire_mcp_tool_approval_claim_lock(&store, &record, &binding)
+                            .expect("acquisition attempt must not fail")
+                        {
+                            Some(lock) => {
+                                assert_eq!(
+                                    holders.fetch_add(1, std::sync::atomic::Ordering::SeqCst),
+                                    0,
+                                    "claim lock was handed out to two threads at once"
+                                );
+                                holders.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+                                drop(lock);
+                            }
+                            None => thread::sleep(Duration::from_millis(1)),
+                        }
+                    }
+                })
+            })
+            .collect();
+        for handle in handles {
+            handle.join().expect("lock stress thread");
+        }
+        assert_eq!(holders.load(std::sync::atomic::Ordering::SeqCst), 0);
     }
 }

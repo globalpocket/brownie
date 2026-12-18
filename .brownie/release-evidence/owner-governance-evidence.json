@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
   "evidence_id": "brownie-owner-governance-evidence-v1",
-  "generated_at": "2026-10-04T06:42:09.664Z",
+  "generated_at": "2026-12-17T02:22:34.584Z",
   "repository": "globalpocket/brownie",
-  "source_commit": "34e23a70dac13cee77218bf0a5f9d610d517610b",
+  "source_commit": "ea835bf4ffcb6bbd396bcac956745d2bb7eed525",
   "release_ready": false,
   "runtime_release_ready": false,
   "required_sections": [
@@ -17,19 +17,18 @@
   ],
   "sections": {
     "branch_protection": {
-      "status": "satisfied",
+      "status": "github_api_unavailable",
       "release_blocking": true,
       "checked_via": "gh api branches/main/protection",
-      "required_pull_request_reviews_present": true,
-      "enforce_admins_enabled": true
+      "github_cli_available": true,
+      "github_cli_authorized": true
     },
     "required_status_checks": {
-      "status": "satisfied",
+      "status": "github_api_unavailable",
       "release_blocking": true,
       "checked_via": "gh api branches/main/protection",
-      "strict": true,
-      "required_context_count": 2,
-      "required_app_check_count": 2
+      "github_cli_available": true,
+      "github_cli_authorized": true
     },
     "protected_tag_policy": {
       "status": "satisfied",
@@ -45,8 +44,8 @@
       "workflow_run_id_present": true,
       "workflow_sha_present": true,
       "workflow_repository_present": true,
-      "workflow_run_id": "37176342224",
-      "workflow_head_sha": "34e23a70dac13cee77218bf0a5f9d610d517610b",
+      "workflow_run_id": "49296467333",
+      "workflow_head_sha": "867272cd172195a552859d4817c1670e52f0cf47",
       "workflow_conclusion": "success",
       "required_check_names": [
         "check",
@@ -72,12 +71,12 @@
       "note": "Runtime can verify checksum integrity locally, but owner must approve the release signing or formal integrity authority before Release Ready."
     },
     "independent_reviews": {
-      "status": "satisfied",
+      "status": "repository_unknown",
       "release_blocking": true,
       "owner_evidence": {
         "path": "docs/architecture/owner-independent-review-evidence.json",
         "exists": true,
-        "sha256": "sha256:440d67780bb43cd803ee975931c4855dbc1b44ab5ba40a4f15632819330bee2e"
+        "sha256": "sha256:ab0d6c2287292523b6125ab2c7d38157bedbd77ff006410d514fdc6b5c47475e"
       },
       "required_review_ids": [
         "release_workflow",
@@ -87,71 +86,20 @@
         "signing_provenance",
         "release_ready_judgment"
       ],
-      "approved_review_count": 6,
-      "missing_review_ids": [],
-      "github_review_provenance": [
-        {
-          "required_review_id": "release_workflow",
-          "pull_request_number": 458,
-          "review_id": "PRR_kwDOTGOop88AAAABNgGjGg",
-          "reviewer": "globalpocket",
-          "pull_request_author": "brownie-agent",
-          "state": "APPROVED",
-          "commit_sha": "77a1818c643e7155d7df3a372cd0f2d2bb055aa7",
-          "submitted_at": "2026-09-14T17:52:04Z"
-        },
-        {
-          "required_review_id": "permission_model",
-          "pull_request_number": 458,
-          "review_id": "PRR_kwDOTGOop88AAAABNgGjGg",
-          "reviewer": "globalpocket",
-          "pull_request_author": "brownie-agent",
-          "state": "APPROVED",
-          "commit_sha": "77a1818c643e7155d7df3a372cd0f2d2bb055aa7",
-          "submitted_at": "2026-09-14T17:52:04Z"
-        },
-        {
-          "required_review_id": "ledger_contract",
-          "pull_request_number": 458,
-          "review_id": "PRR_kwDOTGOop88AAAABNgGjGg",
-          "reviewer": "globalpocket",
-          "pull_request_author": "brownie-agent",
-          "state": "APPROVED",
-          "commit_sha": "77a1818c643e7155d7df3a372cd0f2d2bb055aa7",
-          "submitted_at": "2026-09-14T17:52:04Z"
-        },
-        {
-          "required_review_id": "mode_pack_trust_boundary",
-          "pull_request_number": 458,
-          "review_id": "PRR_kwDOTGOop88AAAABNgGjGg",
-          "reviewer": "globalpocket",
-          "pull_request_author": "brownie-agent",
-          "state": "APPROVED",
-          "commit_sha": "77a1818c643e7155d7df3a372cd0f2d2bb055aa7",
-          "submitted_at": "2026-09-14T17:52:04Z"
-        },
-        {
-          "required_review_id": "signing_provenance",
-          "pull_request_number": 458,
-          "review_id": "PRR_kwDOTGOop88AAAABNgGjGg",
-          "reviewer": "globalpocket",
-          "pull_request_author": "brownie-agent",
-          "state": "APPROVED",
-          "commit_sha": "77a1818c643e7155d7df3a372cd0f2d2bb055aa7",
-          "submitted_at": "2026-09-14T17:52:04Z"
-        },
-        {
-          "required_review_id": "release_ready_judgment",
-          "pull_request_number": 458,
-          "review_id": "PRR_kwDOTGOop88AAAABNgGjGg",
-          "reviewer": "globalpocket",
-          "pull_request_author": "brownie-agent",
-          "state": "APPROVED",
-          "commit_sha": "77a1818c643e7155d7df3a372cd0f2d2bb055aa7",
-          "submitted_at": "2026-09-14T17:52:04Z"
-        }
+      "approved_review_count": 0,
+      "missing_review_ids": [
+        "release_workflow",
+        "permission_model",
+        "ledger_contract",
+        "mode_pack_trust_boundary",
+        "signing_provenance",
+        "release_ready_judgment"
       ],
-      "github_review_verification_failures": []
+      "github_review_provenance": [],
+      "github_review_verification_failures": [],
+      "actor_deployment_errors": [
+        "actor deployment must be supplied explicitly with --deployment or PHASE_LOOP_ACTOR_DEPLOYMENT."
+      ]
     },
     "oss_license_publish_posture": {
       "status": "satisfied",
@@ -165,5 +113,9 @@
       "note": "License and publish posture are owner decisions; Runtime automation only records whether the decision evidence exists."
     }
   },
-  "fail_closed_reasons": []
+  "fail_closed_reasons": [
+    "branch_protection:github_api_unavailable",
+    "required_status_checks:github_api_unavailable",
+    "independent_reviews:repository_unknown"
+  ]
 }

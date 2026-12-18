@@ -671,7 +671,10 @@ fn format_tool_intent_summary(events: &[LedgerEvent]) -> Vec<String> {
                     continue;
                 };
                 let status = if allowed { "allowed" } else { "denied" };
-                summary.push(format!("{tool_id}: {status}"));
+                match payload.get("code").and_then(|value| value.as_str()) {
+                    Some(code) => summary.push(format!("{tool_id}: {status} code={code}")),
+                    None => summary.push(format!("{tool_id}: {status}")),
+                }
             }
             LedgerEventKind::ToolIntentRejected => {
                 let Some(payload) = event.payload.as_ref() else {
@@ -1906,7 +1909,14 @@ fn workspace_read_denial_requires_git_or_todo_refinement(
             if !entry.contains("workspace.read") {
                 return false;
             }
-            entry.contains("Duplicate workspace.read")
+            // Typed denial codes emitted by the Runtime take precedence over
+            // prose matching. Every typed workspace.read denial code signals
+            // the read was not admitted as progress, so the follow-up must go
+            // through git evidence or todo refinement. The prose patterns
+            // below remain only for ledger entries written before codes
+            // existed (read compatibility).
+            entry.contains("code=workspace_read_")
+                || entry.contains("Duplicate workspace.read")
                 || entry.contains("Additional workspace.read")
                 || entry.contains("protected workspace path")
                 || entry.contains("reading protected workspace paths is not allowed")
@@ -2581,6 +2591,60 @@ mod tests {
         assert!(!prompt.messages[1]
             .content
             .contains("state: blocker_or_write"));
+    }
+
+    #[test]
+    fn workspace_read_denial_detection_uses_typed_codes_without_prose() {
+        // Typed denial codes alone (no prose phrases) must route follow-up to
+        // git evidence or todo refinement.
+        for code in [
+            "workspace_read_constraint_denied",
+            "workspace_read_budget_exhausted",
+            "workspace_read_truncated_repeat",
+            "workspace_read_additional_not_progress",
+        ] {
+            let entry = format!("workspace.read: denied code={code}");
+            assert!(
+                workspace_read_denial_requires_git_or_todo_refinement(&[], &[entry]),
+                "typed code {code} must require git/todo refinement"
+            );
+        }
+        // Non-read denials and allowed reads must not trigger refinement.
+        assert!(!workspace_read_denial_requires_git_or_todo_refinement(
+            &[],
+            &["workspace.write: denied code=workspace_write_constraint_denied".into()]
+        ));
+        assert!(!workspace_read_denial_requires_git_or_todo_refinement(
+            &[],
+            &["workspace.read: allowed".into()]
+        ));
+        // Legacy prose-only entries keep working (read compatibility).
+        assert!(workspace_read_denial_requires_git_or_todo_refinement(
+            &[],
+            &["workspace.read: denied reason=Additional workspace.read is not progress".into()]
+        ));
+    }
+
+    #[test]
+    fn tool_intent_summary_includes_typed_code_for_permission_checked_denials() {
+        let event = LedgerEvent {
+            event_id: "event_1".into(),
+            task_id: "task_1".into(),
+            run_id: "run_1".into(),
+            kind: LedgerEventKind::ToolIntentPermissionChecked,
+            timestamp: "2026-01-01T00:00:00Z".into(),
+            payload: Some(serde_json::json!({
+                "tool_id": "workspace.read",
+                "allowed": false,
+                "code": "workspace_read_additional_not_progress",
+            })),
+            payload_envelope: None,
+        };
+        let summary = format_tool_intent_summary(&[event]);
+        assert_eq!(
+            summary,
+            vec!["workspace.read: denied code=workspace_read_additional_not_progress"]
+        );
     }
 
     #[test]

@@ -15,6 +15,7 @@ const defaultRepoRoot = path.resolve(__dirname, '..');
 const defaultOutPath = '.brownie/release-evidence/supply-chain-artifact-evidence.json';
 
 const hashPattern = /^sha256:[a-f0-9]{64}$/;
+const sourceCommitHashPattern = /^sha256:[a-f0-9]{40}$/;
 const requiredSections = [
   'lockfile_fixed',
   'dependency_security_license_scan',
@@ -75,7 +76,7 @@ function validateProvenanceBinding(evidence) {
   if (typeof evidence.artifactSha256 !== 'string' || !/^sha256:[a-f0-9]{64}$/.test(evidence.artifactSha256)) {
     return { valid: false, reason: 'artifact_sha256_invalid_format' };
   }
-  if (typeof evidence.buildSourceCommit !== 'string' || !/^sha256:[a-f0-9]{40}$/.test(evidence.buildSourceCommit)) {
+  if (typeof evidence.buildSourceCommit !== 'string' || !sourceCommitHashPattern.test(evidence.buildSourceCommit)) {
     return { valid: false, reason: 'build_source_commit_invalid_format' };
   }
   const expectedCommit = evidence.buildSourceCommit.slice('sha256:'.length);
@@ -99,7 +100,7 @@ function validateArtifactBuildSourceMetadata(artifact, sourceCommit) {
     return { valid: false, reason: 'artifact_missing' };
   }
   const expectedBuildSourceCommit = sourceCommit ? `sha256:${sourceCommit}` : null;
-  if (typeof artifact.source_commit !== 'string' || !/^sha256:[a-f0-9]{40}$/.test(artifact.source_commit)) {
+  if (typeof artifact.source_commit !== 'string' || !sourceCommitHashPattern.test(artifact.source_commit)) {
     return { valid: false, reason: 'artifact_source_commit_missing_or_invalid' };
   }
   if (expectedBuildSourceCommit && artifact.source_commit !== expectedBuildSourceCommit) {
@@ -137,26 +138,6 @@ function validateSourceCheckoutClean(evidence) {
     return { valid: false, reason: 'source_checkout_not_clean', checkoutState };
   }
   return { valid: true, checkoutState };
-}
-
-function validateSmokeEvidence(smokeEvidence) {
-  if (!smokeEvidence || !Array.isArray(smokeEvidence.steps)) {
-    return { valid: false, reason: 'smoke_evidence_missing_or_invalid' };
-  }
-  const stepIds = smokeEvidence.steps.map(s => s.stepId);
-  const missingSteps = requiredArtifactSmokeE2eStepIds.filter(id => !stepIds.includes(id));
-  if (missingSteps.length > 0) {
-    return { valid: false, reason: 'smoke_steps_missing', missingSteps };
-  }
-  const failedSteps = smokeEvidence.steps.filter(s => s.status === 'failed');
-  if (failedSteps.length > 0) {
-    return { valid: false, reason: 'smoke_steps_failed', failedSteps };
-  }
-  const passedSteps = smokeEvidence.steps.filter(s => s.status === 'passed');
-  if (passedSteps.length === 0) {
-    return { valid: false, reason: 'no_smoke_steps_passed' };
-  }
-  return { valid: true, passedCount: passedSteps.length, totalCount: smokeEvidence.steps.length };
 }
 
 function validateArtifactIntegrity(artifact, checksums) {
@@ -198,6 +179,34 @@ const requiredArtifactSmokeE2eStepIds = [
   'ledger_generation',
   'forced_stop_resume',
   'stale_replay_rejection'
+];
+// Mirrors guard-supply-chain-artifact-evidence.mjs requiredDownloaded*Checks so the
+// generator validates bound journey/soak evidence with the same criteria as the guard.
+const requiredDownloadedJourneyChecks = [
+  'mode_pack_load',
+  'workspace_mutation',
+  'ledger_generation',
+  'forced_interruption',
+  'resume',
+  'stale_replay_rejection'
+];
+const requiredDownloadedSoakChecks = [
+  'artifact_execution_boundary',
+  'process_loss_recovery',
+  'duplicate_side_effect_rejection',
+  'ledger_workspace_consistency',
+  'resume_replay_behavior',
+  'finite_convergence',
+  'evidence_chain_integrity'
+];
+// Maps each required artifact_smoke E2E step onto the real checks recorded in
+// runtime-journey-evidence.json; a step is only claimed when its source checks passed.
+const artifactSmokeE2eStepChecks = [
+  ['base_mode_pack_load', ['mode_pack_load']],
+  ['minimal_task_run', ['task_execution']],
+  ['ledger_generation', ['ledger_generation']],
+  ['forced_stop_resume', ['forced_interruption', 'resume']],
+  ['stale_replay_rejection', ['stale_replay_rejection']]
 ];
 const generatedReleaseEvidencePrefix = '.brownie/release-evidence/';
 
@@ -575,7 +584,45 @@ function smokeCommand(repoRoot, artifactPath, args) {
   };
 }
 
-function buildArtifactSmokeSection(repoRoot, artifacts) {
+// Validates the bound journey/soak evidence with the same criteria the guard applies in
+// validateDownloadedRoundtripEvidence, so the section only claims satisfaction when the
+// real evidence files on disk prove it.
+function validateBoundArtifactEvidence(repoRoot, binding) {
+  const errors = [];
+  const journey = readJsonIfExists(repoRoot, binding.journey_evidence_path);
+  const soak = readJsonIfExists(repoRoot, binding.soak_evidence_path);
+  if (!journey) errors.push('journey_evidence_unreadable');
+  if (!soak) errors.push('soak_evidence_unreadable');
+  for (const [kind, evidence, evidenceId, checks] of [
+    ['journey', journey, 'brownie-release-artifact-runtime-journey-v1', requiredDownloadedJourneyChecks],
+    ['soak', soak, 'brownie-release-artifact-stateful-soak-v1', requiredDownloadedSoakChecks]
+  ]) {
+    if (!evidence) continue;
+    if (evidence.evidence_id !== evidenceId) errors.push(`${kind}_evidence_id_mismatch`);
+    if (evidence.target !== binding.target) errors.push(`${kind}_target_mismatch`);
+    if (evidence.workflow_run_id !== binding.workflow_run_id) errors.push(`${kind}_workflow_run_id_mismatch`);
+    for (const [field, expected] of Object.entries({
+      archive_sha256: binding.package_sha256,
+      artifact_sha256: binding.binary_sha256,
+      runtime_sha256: binding.runtime_sha256
+    })) {
+      if (evidence.artifact?.[field] !== expected) errors.push(`${kind}_artifact_${field}_mismatch`);
+    }
+    for (const checkId of checks) {
+      if (evidence.checks?.[checkId]?.passed !== true) errors.push(`${kind}_check_${checkId}_not_passed`);
+    }
+  }
+  if (soak && !(
+    soak.checks?.artifact_execution_boundary?.packaged_cli_only === true &&
+    soak.checks?.artifact_execution_boundary?.isolated_workspace_cwd === true &&
+    soak.checks?.artifact_execution_boundary?.runtime_path_override_removed === true
+  )) {
+    errors.push('soak_execution_boundary_not_proven');
+  }
+  return { journey, errors };
+}
+
+function buildArtifactSmokeSection(repoRoot, artifacts, releaseEvidenceBinding) {
   if (artifacts.length === 0) {
     return {
       status: 'not_executed_missing_artifacts',
@@ -584,47 +631,52 @@ function buildArtifactSmokeSection(repoRoot, artifacts) {
     };
   }
 
+  const bindings = Array.isArray(releaseEvidenceBinding?.bindings) ? releaseEvidenceBinding.bindings : [];
   const smokeResults = artifacts.map((artifact) => {
-    if (artifact.smoke_evidence?.status) {
-      const e2eSteps = Array.isArray(artifact.smoke_evidence.e2e_steps) ? artifact.smoke_evidence.e2e_steps : [];
-      const journeySteps = Array.isArray(artifact.smoke_evidence.journey_steps) ? artifact.smoke_evidence.journey_steps : [];
-      const soakSteps = Array.isArray(artifact.smoke_evidence.soak_steps) ? artifact.smoke_evidence.soak_steps : [];
-      const allSteps = new Set([...e2eSteps, ...journeySteps, ...soakSteps]);
-      const missingE2eSteps = requiredArtifactSmokeE2eStepIds.filter((stepId) => !allSteps.has(stepId));
-      const e2eSatisfied = artifact.smoke_evidence.status === 'satisfied' && missingE2eSteps.length === 0;
-      return {
-        path: artifact.path,
-        status: e2eSatisfied ? 'satisfied' : 'not_executed',
-        passed: e2eSatisfied,
-        commands: Array.isArray(artifact.smoke_evidence.commands) ? artifact.smoke_evidence.commands : [],
-        e2e_steps: e2eSteps,
-        journey_steps: journeySteps,
-        soak_steps: soakSteps,
-        missing_e2e_steps: missingE2eSteps,
-        smoke_evidence_path: artifact.smoke_evidence_path
-      };
-    }
     const isBrownieCli = /(?:^|\/)brownie(?:\.exe)?$/.test(artifact.path);
     if (!isBrownieCli) {
       return {
         path: artifact.path,
         status: 'unsupported_artifact_type',
         passed: false,
-        commands: []
+        commands: [],
+        missing_e2e_steps: requiredArtifactSmokeE2eStepIds
       };
     }
     const commands = [
       smokeCommand(repoRoot, artifact.path, ['--version']),
       smokeCommand(repoRoot, artifact.path, ['help', 'run'])
     ];
-    const shallowCommandsPassed = commands.every((command) => command.passed);
+    const binding = bindings.find((entry) => entry?.target === artifact.target);
+    const blockers = [];
+    if (!binding) {
+      blockers.push('downloaded_roundtrip_binding_missing');
+    } else {
+      if (binding.status !== 'satisfied') blockers.push('downloaded_roundtrip_binding_not_satisfied');
+      if (Array.isArray(binding.errors) && binding.errors.length > 0) blockers.push('downloaded_roundtrip_binding_errors');
+    }
+    let e2eSteps = [];
+    if (binding && binding.status === 'satisfied' && (!Array.isArray(binding.errors) || binding.errors.length === 0)) {
+      const { journey, errors } = validateBoundArtifactEvidence(repoRoot, binding);
+      if (errors.length === 0 && journey) {
+        e2eSteps = artifactSmokeE2eStepChecks
+          .filter(([, checkIds]) => checkIds.every((checkId) => journey.checks?.[checkId]?.passed === true))
+          .map(([stepId]) => stepId);
+      }
+      blockers.push(...errors);
+    }
+    const missingE2eSteps = requiredArtifactSmokeE2eStepIds.filter((stepId) => !e2eSteps.includes(stepId));
+    const commandsPassed = commands.every((command) => command.passed === true && Number.isInteger(command.exit_code));
+    const passed = blockers.length === 0 && missingE2eSteps.length === 0 && commandsPassed;
     return {
       path: artifact.path,
-      status: shallowCommandsPassed ? 'not_executed' : 'failed',
-      passed: false,
+      status: passed ? 'satisfied' : 'not_executed',
+      passed,
       commands,
-      missing_e2e_steps: requiredArtifactSmokeE2eStepIds,
-      note: 'Built-in artifact smoke commands are bounded diagnostics only; per-target E2E smoke evidence is required before artifact_smoke can be satisfied.'
+      e2e_steps: e2eSteps,
+      missing_e2e_steps: missingE2eSteps,
+      blockers,
+      smoke_evidence_path: binding?.journey_evidence_path ?? null
     };
   });
   return {
@@ -789,12 +841,12 @@ export function buildSupplyChainArtifactEvidence(options = {}) {
   const sbomPath = normalizeRelativePath(path.join(outDir, 'brownie-runtime-sbom.json'));
   writeJson(repoRoot, sbomPath, sbom);
   const dependencyEvidence = buildDependencyEvidence(repoRoot);
-  const artifactSmoke = buildArtifactSmokeSection(repoRoot, artifacts);
+  const artifactSmoke = buildArtifactSmokeSection(repoRoot, artifacts, releaseEvidenceBinding);
   const artifactTargets = new Set(artifacts.map((artifact) => artifact.target));
   const missingReleasePlatforms = requiredReleasePlatforms.filter((platform) => !artifactTargets.has(platform));
   const artifactsMissingSourceIdentity = artifacts.filter(
     (artifact) =>
-      !hashPattern.test(artifact.source_commit) ||
+      !sourceCommitHashPattern.test(artifact.source_commit) ||
       artifact.source_clean_tree !== 'clean' ||
       !hashPattern.test(artifact.source_identity)
   );
@@ -951,8 +1003,9 @@ export function buildSupplyChainArtifactEvidence(options = {}) {
     },
     release_evidence_binding: releaseEvidenceBinding,
     release_evidence_binding_summary: releaseEvidenceBindingSummary,
-    release_ready: false,
-    runtime_release_ready: false,
+    // Dual-mode (P0-4): derive readiness honestly from the fail-closed checks.
+    release_ready: failClosedReasons.length === 0,
+    runtime_release_ready: failClosedReasons.length === 0,
     required_sections: requiredSections,
     sections,
     fail_closed_reasons: failClosedReasons

@@ -192,7 +192,7 @@ use brownie_protocol::{
     RunInspectParams, RunInspectParentJoinReadinessSummary, RunInspectResult, RunInspectSummary,
     RuntimeActionName, RuntimeConfigGetResult, RuntimeDeadline, RuntimeDiagnostic,
     RuntimeDiagnosticsResult, RuntimeState, RuntimeStatus, TaskCancelParams, TaskCancelResult,
-    TaskGetParams, TaskInspectParams, TaskInspectResult, TaskListBounds,
+    TaskExecutionConstraints, TaskGetParams, TaskInspectParams, TaskInspectResult, TaskListBounds,
     TaskListHeadlessRouteCandidate, TaskListParams, TaskListProgressBlockedSet,
     TaskListProgressNextActionSet, TaskListProgressOverview, TaskListProgressStageCount,
     TaskListResult, TaskProgressGraphEdge, TaskProgressGraphNode, TaskRecord,
@@ -282,6 +282,7 @@ use brownie_protocol::{
     WorkspacePatchReviewQueueItemSummary, WorkspacePatchReviewQueueSummary,
     WorkspacePatchReviewReportSummary, WorkspacePatchReviewSignalSummary,
     WorkspacePatchReviewVerdictSummary, WorkspacePatchTransactionRecoverySourceSummary,
+    SIDE_EFFECT_EVIDENCE_TOOL_EXECUTION_COMPLETED, SIDE_EFFECT_EVIDENCE_WORKSPACE_PATCH_PROPOSED,
 };
 use brownie_store::{
     ActiveModePackPolicySnapshot, ActiveModePackSnapshot, BrownieStore, ChildTaskStartParams,
@@ -3039,7 +3040,7 @@ fn handle_task_run(id: Value, params: Option<Value>) -> JsonRpcResponse<Value> {
                 )
         })
         .count();
-    if task_goal_requires_tool_intent(&running.goal)
+    if task_requires_side_effect_evidence(&running)
         && rejected_tool_intent_requests > 0
         && unrecovered_rejected_tool_intent_requests > 0
     {
@@ -3048,13 +3049,11 @@ fn handle_task_run(id: Value, params: Option<Value>) -> JsonRpcResponse<Value> {
             "LLM tool intent contained rejected requests for a side-effect task".to_string();
         agent_loop_final_response_content.clear();
     }
-    if task_goal_requires_tool_intent(&running.goal)
-        && !completion_gate_events.iter().any(|event| {
-            matches!(
-                event.kind,
-                LedgerEventKind::ToolExecutionCompleted | LedgerEventKind::WorkspacePatchProposed
-            )
-        })
+    if task_requires_side_effect_evidence(&running)
+        && !completion_gate_events_satisfy_side_effect_evidence(
+            running.execution_constraints.as_ref(),
+            &completion_gate_events,
+        )
     {
         agent_loop_final_state = AgentLoopState::Failed;
         agent_loop_completion_summary = if first_pass_tool_intent.summary.accepted_requests == 0 {
@@ -3212,69 +3211,91 @@ fn task_run_has_replayable_mcp_result_before_second_pass(
     }))
 }
 
-fn task_goal_requires_tool_intent(goal: &str) -> bool {
-    let goal = goal.to_lowercase();
-    [
-        "write",
-        "edit",
-        "modify",
-        "implement",
-        "append",
-        "create",
-        "update",
-        "save",
-        "delete",
-        "wait",
-        "sleep",
-        "timestamp",
-        "file",
-        "修正",
-        "編集",
-        "実装",
-        "追記",
-        "書き込",
-        "作成",
-        "更新",
-        "保存",
-        "追加",
-        "削除",
-        "実行",
-        "待つ",
-        "現在時刻",
-        "ファイル",
-    ]
-    .iter()
-    .any(|needle| goal.contains(needle))
+/// Returns true when the task's structured execution contract demands
+/// Runtime side-effect evidence. Goal text is never interpreted here; the
+/// natural-language reading of a goal belongs to the LLM, the Mode Pack, or
+/// the caller. Callers that need side effects must state them via
+/// `execution_constraints.requires_tool_execution` or `required_evidence`.
+fn task_requires_side_effect_evidence(record: &TaskRecord) -> bool {
+    record
+        .execution_constraints
+        .as_ref()
+        .is_some_and(|constraints| constraints.requires_side_effect_evidence())
+}
+
+/// Checks the structured side-effect evidence requirement against the ledger
+/// events collected for the completion gate. Each declared `required_evidence`
+/// kind must be present. `requires_tool_execution` without an explicit list
+/// accepts any supported side-effect evidence kind. Invalid constraints fail
+/// closed: they can never be satisfied by events alone.
+fn completion_gate_events_satisfy_side_effect_evidence(
+    constraints: Option<&TaskExecutionConstraints>,
+    events: &[LedgerEvent],
+) -> bool {
+    let Some(constraints) = constraints else {
+        return true;
+    };
+    if constraints.validate().is_err() {
+        return false;
+    }
+    if !constraints.requires_side_effect_evidence() {
+        return true;
+    }
+    let has_tool_execution = events
+        .iter()
+        .any(|event| matches!(event.kind, LedgerEventKind::ToolExecutionCompleted));
+    let has_workspace_patch = events
+        .iter()
+        .any(|event| matches!(event.kind, LedgerEventKind::WorkspacePatchProposed));
+    if constraints.required_evidence.is_empty() {
+        return has_tool_execution || has_workspace_patch;
+    }
+    constraints
+        .required_evidence
+        .iter()
+        .all(|kind| match kind.as_str() {
+            SIDE_EFFECT_EVIDENCE_TOOL_EXECUTION_COMPLETED => has_tool_execution,
+            SIDE_EFFECT_EVIDENCE_WORKSPACE_PATCH_PROPOSED => has_workspace_patch,
+            _ => false,
+        })
 }
 
 fn is_recoverable_workspace_read_denial_for_followup(event: &LedgerEvent) -> bool {
-    matches!(
+    if !matches!(
         event.kind,
         LedgerEventKind::ToolIntentRejected
             | LedgerEventKind::ToolIntentDenied
             | LedgerEventKind::ToolExecutionDenied
-    ) && event
-        .payload
-        .as_ref()
-        .and_then(|payload| payload.get("tool_id"))
-        .and_then(Value::as_str)
-        == Some(WORKSPACE_READ_TOOL_ID)
-        && event
-            .payload
-            .as_ref()
-            .and_then(|payload| payload.get("reason"))
-            .and_then(Value::as_str)
-            .is_some_and(|reason| {
-                reason.contains("Duplicate workspace.read")
-                    || reason.contains("Additional workspace.read is not progress")
-                    || reason.contains("Repair feedback already embeds previous workspace.read")
-                    || (reason.contains("Selected TODO says to patch only")
-                        && reason.contains("is not progress")
-                        && reason.contains("request workspace.write"))
-                    || reason
-                        .contains("workspace.read input.path targets a protected workspace path")
-                    || reason.contains("reading protected workspace paths is not allowed")
-            })
+    ) {
+        return false;
+    }
+    let Some(payload) = event.payload.as_ref() else {
+        return false;
+    };
+    if payload.get("tool_id").and_then(Value::as_str) != Some(WORKSPACE_READ_TOOL_ID) {
+        return false;
+    }
+    let Some(reason) = payload.get("reason").and_then(Value::as_str) else {
+        return false;
+    };
+    if let Some(code) = payload.get("code").and_then(Value::as_str) {
+        if controlled_tool_execution::WORKSPACE_READ_REJECTION_CODES.contains(&code) {
+            return controlled_tool_execution::RECOVERABLE_WORKSPACE_READ_REJECTION_CODES
+                .contains(&code);
+        }
+    }
+    // Read compatibility: ledger entries written before typed codes existed,
+    // and denial paths outside the Runtime intent loop (for example the tool
+    // intent evaluator's protected-path rejection), still carry only the
+    // legacy reason prose and are matched on it.
+    reason.contains("Duplicate workspace.read")
+        || reason.contains("Additional workspace.read is not progress")
+        || reason.contains("Repair feedback already embeds previous workspace.read")
+        || (reason.contains("Selected TODO says to patch only")
+            && reason.contains("is not progress")
+            && reason.contains("request workspace.write"))
+        || reason.contains("workspace.read input.path targets a protected workspace path")
+        || reason.contains("reading protected workspace paths is not allowed")
 }
 
 fn is_recoverable_workspace_write_rejection_for_followup(
@@ -17080,6 +17101,7 @@ mod tests {
     #[test]
     fn verification_recovery_context_read_enforces_inherited_constraints() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         for constraints in [
             json!({"read_paths": [], "max_workspace_reads": 0}),
             json!({"read_paths": ["other.rs"]}),
@@ -17093,7 +17115,6 @@ mod tests {
                 "pub fn private_context_marker() -> MissingType { 1 }\n",
             );
             std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
-            std::env::remove_var("BROWNIE_LLM_PROVIDER");
             std::env::remove_var("BROWNIE_LLM_STRICT");
             let (source_task_id, source_run_id, fingerprint) =
                 failed_verification_source_from_start_and_run(
@@ -17135,6 +17156,7 @@ mod tests {
     #[test]
     fn verification_recovery_context_read_consumes_shared_budget_once() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         if cfg!(windows) {
             eprintln!(
                 "SKIPPED: cargo-fixture test requires the Rust toolchain (cargo) to be \
@@ -17151,7 +17173,6 @@ mod tests {
             "pub fn diagnostic_context() -> MissingType { 1 }\n",
         );
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
-        std::env::remove_var("BROWNIE_LLM_PROVIDER");
         std::env::remove_var("BROWNIE_LLM_STRICT");
         let (source_task_id, source_run_id, fingerprint) =
             failed_verification_source_from_start_and_run(
@@ -17992,6 +18013,7 @@ mod tests {
     #[test]
     fn task_run_materializes_selected_index_context_from_prior_read() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         let selected_content = "pub fn selected_context() {}\n";
         let (store, selected_context) =
@@ -18129,6 +18151,7 @@ mod tests {
     #[test]
     fn task_run_applies_explicit_context_budget_to_materialized_context() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         let selected_content = "pub fn selected_context_budget() { let marker = 42; }\n";
         let (store, selected_context) =
@@ -18225,6 +18248,7 @@ mod tests {
     #[test]
     fn task_run_omitted_context_budget_uses_provider_prompt_budget() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
         std::env::set_var("BROWNIE_LLM_MAX_PROMPT_CHARS", "12000");
@@ -19424,7 +19448,10 @@ modes:
             return Some(root);
         }
 
-        let root = std::path::PathBuf::from("/Users/satoshitanaka/Documents/AgentModes");
+        let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
+        let root = std::path::PathBuf::from(home)
+            .join("Documents")
+            .join("AgentModes");
         if !root
             .join(brownie_agentmodes::AGENTMODES_WORKFLOW_PATH)
             .is_file()
@@ -20791,6 +20818,7 @@ modes:
     #[test]
     fn task_run_with_readme_records_second_pass_events() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::fs::write(
             temp.path().join("README.md"),
@@ -20956,6 +20984,7 @@ modes:
     #[test]
     fn task_run_executes_controlled_verifier_and_records_bounded_metadata() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::fs::create_dir(temp.path().join("src")).expect("mkdir");
         std::fs::write(temp.path().join("README.md"), "# Brownie\n").expect("readme");
@@ -21051,10 +21080,10 @@ modes:
     #[test]
     fn task_run_executes_controlled_cargo_check_and_records_bounded_metadata() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         write_cargo_check_fixture(temp.path(), "task_check_pass", "pub fn ok() -> i32 { 1 }\n");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
-        std::env::remove_var("BROWNIE_LLM_PROVIDER");
         std::env::remove_var("BROWNIE_LLM_STRICT");
 
         let start = parse_line(
@@ -21155,6 +21184,7 @@ modes:
     #[test]
     fn task_run_executes_controlled_cargo_test_and_records_bounded_metadata() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         if cfg!(windows) {
             eprintln!(
                 "SKIPPED: cargo-fixture test requires the Rust toolchain (cargo) to be \
@@ -21171,7 +21201,6 @@ modes:
             "pub fn ok() -> i32 { 1 }\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn passes() {\n        assert_eq!(super::ok(), 1);\n    }\n}\n",
         );
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
-        std::env::remove_var("BROWNIE_LLM_PROVIDER");
         std::env::remove_var("BROWNIE_LLM_STRICT");
 
         let start = parse_line(
@@ -21256,6 +21285,7 @@ modes:
     #[test]
     fn task_run_fails_when_required_cargo_test_verifier_fails_with_bounded_diagnostics() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         if cfg!(windows) {
             eprintln!(
                 "SKIPPED: cargo-fixture test requires the Rust toolchain (cargo) to be \
@@ -21272,7 +21302,6 @@ modes:
             "pub fn ok() -> i32 { 1 }\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn fails() {\n        assert_eq!(super::ok(), 2);\n    }\n}\n",
         );
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
-        std::env::remove_var("BROWNIE_LLM_PROVIDER");
         std::env::remove_var("BROWNIE_LLM_STRICT");
 
         let start = parse_line(
@@ -21360,6 +21389,7 @@ modes:
     #[test]
     fn task_run_fails_when_required_cargo_fmt_verifier_fails() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::fs::create_dir(temp.path().join("src")).expect("mkdir");
         std::fs::write(temp.path().join("README.md"), "# Brownie\n").expect("readme");
@@ -21455,6 +21485,7 @@ modes:
     #[test]
     fn task_run_fails_when_required_cargo_check_verifier_fails() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         if cfg!(windows) {
             eprintln!(
                 "SKIPPED: cargo-fixture test requires the Rust toolchain (cargo) to be \
@@ -21471,7 +21502,6 @@ modes:
             "pub fn broken() -> MissingType { 1 }\n",
         );
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
-        std::env::remove_var("BROWNIE_LLM_PROVIDER");
         std::env::remove_var("BROWNIE_LLM_STRICT");
 
         let start = parse_line(
@@ -21578,6 +21608,7 @@ modes:
     #[test]
     fn task_start_admits_verification_recovery_once_from_failed_cargo_fmt_gate() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::fs::create_dir(temp.path().join("src")).expect("mkdir");
         std::fs::write(temp.path().join("README.md"), "# Brownie\n").expect("readme");
@@ -21750,6 +21781,7 @@ modes:
     #[test]
     fn task_start_rejects_stale_or_unauthorized_verification_recovery_without_task_creation() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::fs::create_dir(temp.path().join("src")).expect("mkdir");
         std::fs::write(temp.path().join("README.md"), "# Brownie\n").expect("readme");
@@ -21987,6 +22019,7 @@ modes:
     #[test]
     fn task_start_admits_verification_recovery_from_failed_cargo_check_gate() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         if cfg!(windows) {
             eprintln!(
                 "SKIPPED: cargo-fixture test requires the Rust toolchain (cargo) to be \
@@ -22003,7 +22036,6 @@ modes:
             "pub fn broken_m8_1() -> MissingType { 1 }\n",
         );
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
-        std::env::remove_var("BROWNIE_LLM_PROVIDER");
         std::env::remove_var("BROWNIE_LLM_STRICT");
 
         let (source_task_id, source_run_id, fingerprint) =
@@ -22065,6 +22097,7 @@ modes:
     fn task_start_admits_verification_recovery_from_failed_cargo_test_gate_with_bounded_diagnostics(
     ) {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         if cfg!(windows) {
             eprintln!(
                 "SKIPPED: cargo-fixture test requires the Rust toolchain (cargo) to be \
@@ -22080,7 +22113,6 @@ modes:
             "pub fn ok() -> i32 { 1 }\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn fails() {\n        assert_eq!(super::ok(), 2);\n    }\n}\n",
         );
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
-        std::env::remove_var("BROWNIE_LLM_PROVIDER");
         std::env::remove_var("BROWNIE_LLM_STRICT");
 
         let (source_task_id, source_run_id, fingerprint) =
@@ -22160,6 +22192,7 @@ modes:
         .expect("src");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
         clear_llm_env_for_test();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
 
         let (source_task_id, source_run_id, fingerprint) =
             failed_verification_source_from_start_and_run(
@@ -22316,6 +22349,7 @@ modes:
         );
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
         clear_llm_env_for_test();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
 
         let (source_task_id, source_run_id, fingerprint) =
             failed_verification_source_from_start_and_run(
@@ -22365,6 +22399,7 @@ modes:
         .expect("src");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
         clear_llm_env_for_test();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
 
         let (source_task_id, source_run_id, fingerprint) =
             failed_verification_source_from_start_and_run(
@@ -22635,6 +22670,7 @@ modes:
         std::fs::write(temp.path().join("src/lib.rs"), "pub fn bad( )->i32{1}\n").expect("src");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
         clear_llm_env_for_test();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
 
         let (source_task_id, source_run_id, fingerprint) =
             failed_verification_source_from_start_and_run(
@@ -22690,6 +22726,7 @@ modes:
         std::fs::write(temp.path().join("src/lib.rs"), "pub fn bad( )->i32{1}\n").expect("src");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
         clear_llm_env_for_test();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
 
         let (source_task_id, source_run_id, fingerprint) =
             failed_verification_source_from_start_and_run(
@@ -22818,6 +22855,7 @@ modes:
         std::fs::write(temp.path().join("src/lib.rs"), "pub fn bad( )->i32{1}\n").expect("src");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
         clear_llm_env_for_test();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
 
         let (source_task_id, source_run_id, fingerprint) =
             failed_verification_source_from_start_and_run(
@@ -22907,7 +22945,7 @@ modes:
         let run = parse_line(&format!(
             r#"{{"jsonrpc":"2.0","id":2,"method":"task.run","params":{{"task_id":"{task_id}"}}}}"#
         ));
-        assert!(run.error.is_none());
+        assert!(run.error.is_none(), "task.run error: {:?}", run.error);
         let run_result = run.result.expect("run result");
         assert_eq!(run_result["status"], "Failed");
         assert_eq!(
@@ -22969,6 +23007,7 @@ modes:
     #[test]
     fn headless_continue_once_admits_verification_recovery_from_failed_gate() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::fs::create_dir(temp.path().join("README.md")).expect("readme directory");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
@@ -23070,6 +23109,7 @@ modes:
         );
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
         clear_llm_env_for_test();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
 
         let (source_task_id, source_run_id, fingerprint) =
             failed_verification_source_from_start_and_run(
@@ -23270,6 +23310,7 @@ modes:
     #[test]
     fn task_run_records_verifier_tool_execution_denied_without_launch_for_orchestrator() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::fs::write(temp.path().join("README.md"), "# Brownie\n").expect("readme");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
@@ -23343,10 +23384,10 @@ modes:
     #[test]
     fn task_run_records_cargo_check_execution_denied_without_launch_for_orchestrator() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         write_cargo_check_fixture(temp.path(), "denied_check", "pub fn ok() {}\n");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
-        std::env::remove_var("BROWNIE_LLM_PROVIDER");
         std::env::remove_var("BROWNIE_LLM_STRICT");
 
         let start = parse_line(
@@ -23419,6 +23460,7 @@ modes:
     #[test]
     fn run_inspection_methods_return_sanitized_summaries() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::fs::write(
             temp.path().join("README.md"),
@@ -24852,6 +24894,7 @@ modes:
     #[test]
     fn headless_continue_once_budget_replays_without_duplicate_task_running() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         let store = BrownieStore::new(temp.path());
         let first = store
@@ -25075,6 +25118,7 @@ modes:
     #[test]
     fn headless_run_advance_persists_checkpoint_replays_and_advances_from_checkpoint() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         let store = BrownieStore::new(temp.path());
         let first = store
@@ -25340,6 +25384,7 @@ modes:
     #[test]
     fn headless_run_drive_advances_from_checkpoint_replays_and_records_drive_evidence() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         let store = BrownieStore::new(temp.path());
         for goal in ["Drive first", "Drive second", "Drive third"] {
@@ -28255,6 +28300,7 @@ modes:
     #[test]
     fn headless_run_drive_journey_admission_uses_runtime_default_for_omitted_mode() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::fs::write(temp.path().join("README.md"), "# Runtime default journey\n")
             .expect("write readme");
@@ -28592,6 +28638,7 @@ modes:
     fn headless_run_drive_omitted_mode_development_objective_routes_proposal_candidate() {
         let _guard = lock_env();
         clear_llm_env_for_test();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::fs::write(temp.path().join("README.md"), "original README").expect("write readme");
         let store = BrownieStore::new(temp.path());
@@ -28671,6 +28718,7 @@ modes:
     #[test]
     fn headless_run_drive_journey_admission_binds_objective_selected_context_and_replays() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         let (store, selected_context) = prepared_selected_index_context(
             temp.path(),
@@ -28808,6 +28856,7 @@ modes:
     fn headless_run_drive_binds_objective_workspace_proposal_candidate_and_replays() {
         let _guard = lock_env();
         clear_llm_env_for_test();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::fs::write(temp.path().join("README.md"), "original README").expect("write readme");
         let (store, selected_context) = prepared_selected_index_context(
@@ -29054,6 +29103,7 @@ modes:
     fn headless_continue_authorizes_and_preflights_objective_proposal_candidate_once() {
         let _guard = lock_env();
         clear_llm_env_for_test();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::fs::write(temp.path().join("README.md"), "original README").expect("write readme");
         let (store, selected_context) = prepared_selected_index_context(
@@ -32342,6 +32392,7 @@ modes:
     #[test]
     fn headless_continue_once_replays_terminal_continuation_without_duplicate_task_running() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         let store = BrownieStore::new(temp.path());
         let task = store
@@ -32931,6 +32982,7 @@ modes:
         .expect("src");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
         clear_llm_env_for_test();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
 
         let (source_task_id, source_run_id, fingerprint) =
             failed_verification_source_from_start_and_run(
@@ -33148,6 +33200,7 @@ modes:
         .expect("src");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
         clear_llm_env_for_test();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
 
         let (source_task_id, source_run_id, fingerprint) =
             failed_verification_source_from_start_and_run(
@@ -33360,6 +33413,7 @@ modes:
         .expect("src");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
         clear_llm_env_for_test();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
 
         let (source_task_id, source_run_id, fingerprint) =
             failed_verification_source_from_start_and_run(
@@ -34072,6 +34126,7 @@ modes:
         std::fs::write(temp.path().join("src/lib.rs"), "pub fn bad( )->i32{1}\n").expect("src");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
         clear_llm_env_for_test();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
 
         let (task_id, run_id, _) = failed_verification_source_from_start_and_run(
             r#"{"jsonrpc":"2.0","id":1,"method":"task.start","params":{"goal":"Verify formatting","mode_id":"verifier"}}"#,
@@ -34880,7 +34935,7 @@ modes:
     }
 
     #[test]
-    fn llm_status_returns_fake_when_env_unset() {
+    fn llm_status_reports_unconfigured_when_env_unset() {
         let _guard = lock_env();
         std::env::remove_var("BROWNIE_LLM_PROVIDER");
         std::env::remove_var("BROWNIE_LLM_BASE_URL");
@@ -34892,9 +34947,9 @@ modes:
         std::env::remove_var("BROWNIE_LLM_ALLOW_TASK_RUN_NETWORK");
         let response =
             handle_jsonrpc_input_line(r#"{"jsonrpc":"2.0","id":1,"method":"llm.status"}"#).unwrap();
-        assert!(response.contains(r#""provider":"Fake""#));
-        assert!(response.contains(r#""enabled":true"#));
-        assert!(response.contains(r#""model":"brownie-fake-llm""#));
+        assert!(response.contains(r#""provider":"Unknown""#));
+        assert!(response.contains(r#""enabled":false"#));
+        assert!(response.contains(r#"BROWNIE_LLM_PROVIDER is not set"#));
         assert!(response.contains(r#""strict":false"#));
         assert!(response.contains(r#""will_fallback_to_fake":false"#));
         assert!(response.contains(r#""llm_provider_access_allowed":false"#));
@@ -34961,7 +35016,7 @@ modes:
     }
 
     #[test]
-    fn llm_status_openai_missing_strict_false_reports_fallback() {
+    fn llm_status_openai_missing_strict_false_reports_no_fallback() {
         let _guard = lock_env();
         std::env::set_var("BROWNIE_LLM_PROVIDER", "openai-compatible");
         std::env::remove_var("BROWNIE_LLM_BASE_URL");
@@ -34975,7 +35030,7 @@ modes:
         assert_eq!(result["provider"], "OpenAiCompatible");
         assert_eq!(result["enabled"], false);
         assert_eq!(result["strict"], false);
-        assert_eq!(result["will_fallback_to_fake"], true);
+        assert_eq!(result["will_fallback_to_fake"], false);
     }
 
     #[test]
@@ -35000,6 +35055,7 @@ modes:
     #[test]
     fn task_run_changes_created_to_completed_through_jsonrpc() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
 
@@ -35986,6 +36042,7 @@ modes:
     #[test]
     fn task_run_returns_child_orchestration_outcome_for_materialized_queued_child() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
 
@@ -36214,6 +36271,7 @@ modes:
     #[test]
     fn task_run_reports_pending_siblings_before_parent_join_readiness() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
 
@@ -36453,6 +36511,7 @@ modes:
     #[test]
     fn parent_inspect_reports_child_set_join_readiness_without_mutation() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
 
@@ -36816,6 +36875,7 @@ modes:
     #[test]
     fn parent_inspect_reports_non_runnable_children_without_rerun_action() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
 
@@ -37041,6 +37101,7 @@ modes:
     fn task_run_parentless_task_omits_parent_join_readiness_outcome() {
         let _guard = lock_env();
         clear_llm_env_for_test();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
 
@@ -37061,6 +37122,7 @@ modes:
 
         std::env::remove_var("BROWNIE_WORKSPACE_ROOT");
         clear_llm_env_for_test();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
     }
 
     #[test]
@@ -37181,6 +37243,7 @@ modes:
     #[test]
     fn accepted_handoff_envelope_materializes_one_child_per_distinct_candidate() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
         let store = BrownieStore::new(temp.path());
@@ -37963,6 +38026,7 @@ modes:
     fn current_agentmodes_orchestrator_reaches_provider_request_with_omitted_budget() {
         let _guard = lock_env();
         clear_llm_env_for_test();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         let Some(fixture) = write_current_agentmodes_modepack_if_available(temp.path()) else {
             return;
@@ -38455,6 +38519,7 @@ modes:
     #[test]
     fn external_modepack_child_run_validates_matching_snapshot_provenance() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
         write_test_handoff_modepack(temp.path());
@@ -38935,6 +39000,7 @@ modes:
     #[test]
     fn headless_continue_once_runs_parent_join_continuation_from_bounded_child_evidence() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
 
@@ -39808,7 +39874,7 @@ modes:
             &store,
             &running,
             json!(2),
-            default_fake_status(),
+            unconfigured_llm_provider_status(),
             &long_reason,
             LedgerEventKind::LlmRequestFailed,
         );
@@ -39846,6 +39912,7 @@ modes:
     #[test]
     fn task_run_accepts_valid_queued_child_task_with_provenance() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
 
@@ -40018,6 +40085,7 @@ modes:
     #[test]
     fn task_run_replays_child_orchestration_outcome_for_existing_queued_child_without_mutation() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
 
@@ -40175,6 +40243,7 @@ modes:
     #[test]
     fn task_run_parent_join_continuation_consumes_completed_child_summary() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
 
@@ -40334,6 +40403,7 @@ modes:
     #[test]
     fn task_run_parent_join_materializes_continuation_subtask_without_auto_run() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
 
@@ -40719,6 +40789,7 @@ modes:
     fn task_run_parent_join_recovers_failed_controlled_child_without_auto_run() {
         let _guard = lock_env();
         clear_llm_env_for_test();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
 
@@ -40741,6 +40812,7 @@ modes:
             "Failed",
         );
         clear_llm_env_for_test();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
 
         let store = BrownieStore::new(temp.path());
         let failed_child = store
@@ -41019,6 +41091,7 @@ modes:
     fn failed_child_terminal_outcome_fingerprint_changes_with_failure_reason() {
         let _guard = lock_env();
         clear_llm_env_for_test();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
 
@@ -41041,6 +41114,7 @@ modes:
             "Failed",
         );
         clear_llm_env_for_test();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
 
         let store = BrownieStore::new(temp.path());
         let failed_child = store
@@ -41085,6 +41159,7 @@ modes:
     fn task_run_parent_join_recovery_child_completion_materializes_next_cycle_without_auto_run() {
         let _guard = lock_env();
         clear_llm_env_for_test();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
 
@@ -41107,6 +41182,7 @@ modes:
             "Failed",
         );
         clear_llm_env_for_test();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
 
         let store = BrownieStore::new(temp.path());
         let failed_child = store
@@ -41553,6 +41629,7 @@ modes:
     fn task_run_parent_join_repeated_recovery_cycle_materializes_next_child_without_auto_run() {
         let _guard = lock_env();
         clear_llm_env_for_test();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
 
@@ -41575,6 +41652,7 @@ modes:
             "Failed",
         );
         clear_llm_env_for_test();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
 
         let store = BrownieStore::new(temp.path());
         let failed_child = store
@@ -42457,6 +42535,7 @@ modes:
     ) {
         let _guard = lock_env();
         clear_llm_env_for_test();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
         let store = BrownieStore::new(temp.path());
@@ -43005,6 +43084,7 @@ modes:
     #[test]
     fn task_run_parent_join_materializes_second_continuation_cycle_without_stale_candidates() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
 
@@ -43390,6 +43470,7 @@ modes:
     #[test]
     fn task_run_parent_join_fingerprint_uses_result_fingerprint_not_preview() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
 
@@ -43516,6 +43597,7 @@ modes:
     #[test]
     fn task_run_parent_join_recovers_orphaned_admission_without_terminal() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
 
@@ -43639,6 +43721,7 @@ modes:
     #[test]
     fn task_run_parent_join_concurrent_admission_consumes_once() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         for delay_micros in [0, 100, 500, 1_000, 5_000, 10_000, 25_000, 50_000, 100_000] {
             let temp = tempfile::tempdir().expect("tempdir");
             std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
@@ -43756,6 +43839,7 @@ modes:
     fn task_run_replays_parent_join_outcome_for_same_child_completion_fingerprint_without_mutation()
     {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
 
@@ -43888,6 +43972,7 @@ modes:
     #[test]
     fn task_run_admits_parent_join_when_child_completion_fingerprint_changes() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
 
@@ -44007,6 +44092,7 @@ modes:
     #[test]
     fn task_run_rejects_parent_join_when_child_is_not_controlled() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
 
@@ -44066,6 +44152,7 @@ modes:
     #[test]
     fn task_run_rejects_queued_child_task_without_complete_provenance() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
 
@@ -44119,6 +44206,7 @@ modes:
     fn task_run_accepts_recovery_cycle_child_with_parent_ledger_provenance() {
         let _guard = lock_env();
         clear_llm_env_for_test();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
 
@@ -44341,10 +44429,10 @@ modes:
     #[test]
     fn implementer_workspace_write_creates_proposal_without_modifying_file() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::fs::write(temp.path().join("README.md"), "original README").expect("write readme");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
-        std::env::remove_var("BROWNIE_LLM_PROVIDER");
         std::env::remove_var("BROWNIE_LLM_STRICT");
 
         let start = parse_line(
@@ -45820,6 +45908,7 @@ modes:
     fn patch_apply_recovery_task_run_marks_recovery_scoped_patch_proposal() {
         let _guard = lock_env();
         clear_llm_env_for_test();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::fs::write(temp.path().join("README.md"), "alpha\nbeta\n").expect("write readme");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
@@ -46081,6 +46170,7 @@ modes:
     fn headless_patch_apply_recovery_run_executes_and_replays_targeted_task() {
         let _guard = lock_env();
         clear_llm_env_for_test();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::fs::write(temp.path().join("README.md"), "alpha\nbeta\n").expect("write readme");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
@@ -46716,6 +46806,7 @@ modes:
     fn patch_apply_recovery_repair_gate_rejects_unrelated_proposal_path() {
         let _guard = lock_env();
         clear_llm_env_for_test();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::fs::create_dir(temp.path().join("src")).expect("mkdir src");
         std::fs::write(temp.path().join("src/lib.rs"), "alpha\nbeta\n").expect("write lib");
@@ -53666,6 +53757,7 @@ modes:
     #[test]
     fn task_run_completed_task_replays_completion_evidence_without_duplicate_events() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
 
@@ -53718,6 +53810,7 @@ modes:
     #[test]
     fn task_run_completed_task_accepts_completion_once_with_bounded_evidence() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
 
@@ -53905,6 +53998,7 @@ modes:
     #[test]
     fn headless_run_drive_routes_accepted_completion_without_duplicate_mutation() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
 
@@ -54045,6 +54139,7 @@ modes:
     #[test]
     fn headless_run_drive_records_product_completion_decision_and_replays() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
 
@@ -54359,6 +54454,7 @@ modes:
     #[test]
     fn headless_run_drive_selects_remaining_product_dod_gap_and_decides() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         let (project_completion_policy, artifacts) =
             write_m52_product_evidence_artifacts(temp.path(), false);
@@ -55201,6 +55297,7 @@ modes:
     #[test]
     fn headless_run_drive_rejects_stale_or_malformed_remaining_gap_selection() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         let (_project_completion_policy, artifacts) =
             write_m52_product_evidence_artifacts(temp.path(), false);
@@ -55337,6 +55434,7 @@ modes:
     #[test]
     fn headless_run_drive_rejects_stale_product_evidence_artifact_hash() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         let (project_completion_policy, mut artifacts) =
             write_m52_product_evidence_artifacts(temp.path(), false);
@@ -55458,6 +55556,7 @@ modes:
     #[test]
     fn headless_run_drive_records_product_complete_decision() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
 
@@ -55658,6 +55757,7 @@ modes:
     #[test]
     fn headless_run_drive_blocks_invalid_product_completion_evidence() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
 
@@ -58093,6 +58193,7 @@ modes:
     #[test]
     fn headless_run_drive_rejects_malformed_accepted_completion_before_session_mutation() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
 
@@ -58178,6 +58279,7 @@ modes:
     #[test]
     fn task_run_completion_acceptance_fails_before_mutation_for_invalid_state_or_fingerprint() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
 
@@ -58311,6 +58413,7 @@ modes:
     #[test]
     fn task_run_completion_acceptance_denies_failed_gate_and_conflicting_replay() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
 
@@ -58735,6 +58838,7 @@ modes:
     fn active_snapshot_and_task_policy_preserve_repository_local_side_effect_denial() {
         let _guard = lock_env();
         clear_llm_env_for_test();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         write_capability_test_modepack(temp.path());
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
@@ -62185,6 +62289,7 @@ modes:
 
         let _guard = lock_env();
         clear_llm_env_for_test();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         write_test_modepack(temp.path());
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
@@ -62706,6 +62811,7 @@ modes:
     fn active_modepack_snapshot_drives_mode_resolution_after_live_candidate_changes() {
         let _guard = lock_env();
         clear_llm_env_for_test();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         write_test_modepack(temp.path());
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
@@ -63172,6 +63278,7 @@ modes:
     #[test]
     fn task_start_records_local_modepack_provenance_for_matching_task_run() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         write_test_modepack(temp.path());
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
@@ -63447,6 +63554,7 @@ modes:
     #[test]
     fn task_run_appends_permission_events() {
         let _guard = lock_env();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let temp = tempfile::tempdir().expect("tempdir");
         std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
 
@@ -64073,12 +64181,18 @@ mod phase_2_2_tests {
     }
 
     #[test]
-    fn no_env_and_no_config_uses_default_fake() {
+    fn no_env_and_no_config_reports_unconfigured() {
         let _lock = super::tests::lock_env();
         let _guard = EnvGuard::clear();
         let dir = tempfile::tempdir().unwrap();
         let status = llm_provider_status_from_workspace(dir.path()).unwrap();
-        assert_eq!(status.status.provider, LlmProviderKind::Fake);
+        assert_eq!(status.status.provider, LlmProviderKind::Unknown);
+        assert!(!status.status.enabled);
+        assert!(!status.will_fallback_to_fake);
+        assert_eq!(
+            status.status.reason.as_deref(),
+            Some("BROWNIE_LLM_PROVIDER is not set")
+        );
         assert_eq!(status.config_source, RuntimeConfigSource::Default);
     }
 
@@ -64119,12 +64233,12 @@ mod phase_2_2_tests {
     }
 
     #[test]
-    fn diagnostics_no_config_reports_default_fake() {
+    fn diagnostics_no_config_reports_unconfigured() {
         let _lock = super::tests::lock_env();
         let _guard = EnvGuard::clear();
         let dir = tempfile::tempdir().unwrap();
         let result = runtime_diagnostics_from_workspace(dir.path());
-        assert_eq!(result.llm_status.provider, "Fake");
+        assert_eq!(result.llm_status.provider, "Unknown");
         assert_eq!(result.config_source, "Default");
         assert!(diagnostic_codes(&result).contains(&"CONFIG_NOT_FOUND"));
     }
@@ -64283,9 +64397,10 @@ mod phase_2_5_tests {
     }
 
     #[test]
-    fn llm_health_fake_returns_healthy_without_network() {
+    fn llm_health_explicit_fake_env_returns_healthy_without_network() {
         let _lock = super::tests::lock_env();
         let _guard = EnvGuard::clear();
+        std::env::set_var("BROWNIE_LLM_PROVIDER", "fake");
         let dir = tempfile::tempdir().unwrap();
         let result =
             llm_health_from_workspace(dir.path(), false, std::time::Duration::from_secs(5))
@@ -64847,7 +64962,7 @@ content-length: {}
     }
 
     #[test]
-    fn openai_task_run_fails_side_effect_goal_when_response_has_no_tool_intent() {
+    fn openai_task_run_fails_side_effect_contract_when_response_has_no_tool_intent() {
         let _lock = super::tests::lock_env();
         let _guard = EnvGuard::clear();
         let temp = tempfile::tempdir().unwrap();
@@ -64860,8 +64975,11 @@ content-length: {}
         std::env::set_var("BROWNIE_TEST_LLM_API_KEY", "test-key");
         std::env::set_var("BROWNIE_LLM_ALLOW_PROVIDER_ACCESS", "true");
 
+        // The side-effect requirement comes from the structured contract, not
+        // from the goal text ("Append a timestamp line ..." alone must never
+        // force tool use).
         let start = parse_line(
-            r#"{"jsonrpc":"2.0","id":2,"method":"task.start","params":{"goal":"Append a timestamp line to timestamp.txt","mode_id":"implementer"}}"#,
+            r#"{"jsonrpc":"2.0","id":2,"method":"task.start","params":{"goal":"Append a timestamp line to timestamp.txt","mode_id":"implementer","execution_constraints":{"requires_tool_execution":true}}}"#,
         )
         .result
         .unwrap();
@@ -64901,6 +65019,113 @@ content-length: {}
         assert!(!event_list
             .iter()
             .any(|event| event["kind"] == "TaskCompleted"));
+    }
+
+    #[test]
+    fn openai_task_run_explanation_questions_complete_without_side_effects() {
+        let _lock = super::tests::lock_env();
+        let _guard = EnvGuard::clear();
+        let answer =
+            r#"{"choices":[{"message":{"content":"A profile is a named LLM configuration."}}]}"#;
+        // Goals that contain legacy trigger substrings ("profile" contains
+        // "file", "patch", "workflow", "run") and a Japanese question must
+        // never force tool use on their own: only the structured
+        // execution_constraints contract may require side-effect evidence.
+        let questions = [
+            "What is a profile?",
+            "How does my account connect to the provider?",
+            "Explain how to apply a patch to a branch.",
+            "Where do I find the workflow run ID in the release logs?",
+            "プロファイルとは何ですか。日本語で説明してください。",
+            "設定ファイルの書き換え方を説明してください。",
+        ];
+        for goal in questions {
+            let temp = tempfile::tempdir().unwrap();
+            let (base_url, handle) = spawn_mock("200 OK", answer);
+            write_mock_config(temp.path(), &base_url);
+            std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
+            std::env::set_var("BROWNIE_TEST_LLM_API_KEY", "test-key");
+            std::env::set_var("BROWNIE_LLM_ALLOW_PROVIDER_ACCESS", "true");
+            let readme_before = std::fs::read(temp.path().join("README.md")).unwrap();
+
+            let start = parse_line(&format!(
+                r#"{{"jsonrpc":"2.0","id":1,"method":"task.start","params":{{"goal":{},"mode_id":"provider-runner"}}}}"#,
+                serde_json::to_string(goal).expect("goal json")
+            ))
+            .result
+            .unwrap();
+            let task_id = start["task_id"].as_str().unwrap();
+            let run_id = start["run_id"].as_str().unwrap();
+            let run = parse_line(&format!(
+                r#"{{"jsonrpc":"2.0","id":2,"method":"task.run","params":{{"task_id":"{task_id}"}}}}"#
+            ));
+            if run.error.is_some() {
+                panic!("run error for goal {goal:?}: {:?}", run.error);
+            }
+            let run_result = run.result.expect("run result");
+            assert_eq!(
+                run_result["status"], "Completed",
+                "goal {goal:?} must complete without tool requirements"
+            );
+            assert_eq!(run_result["agent_loop"]["final_state"], "Completed");
+            handle.join().unwrap();
+
+            let events = parse_line(&format!(
+                r#"{{"jsonrpc":"2.0","id":3,"method":"run.events","params":{{"run_id":"{run_id}"}}}}"#
+            ))
+            .result
+            .unwrap();
+            let event_list = events["events"].as_array().unwrap();
+            assert!(
+                !event_list.iter().any(|event| matches!(
+                    event["kind"].as_str(),
+                    Some(
+                        "ToolExecutionRequested"
+                            | "ToolExecutionCompleted"
+                            | "ToolIntentDenied"
+                            | "ToolExecutionDenied"
+                    )
+                )),
+                "goal {goal:?} must not trigger any tool activity"
+            );
+            assert!(event_list
+                .iter()
+                .any(|event| event["kind"] == "TaskCompleted"));
+            assert_eq!(
+                std::fs::read(temp.path().join("README.md")).unwrap(),
+                readme_before,
+                "goal {goal:?} must not modify the workspace"
+            );
+        }
+
+        // The same question with an explicit structured contract still fails
+        // closed when the response carries no tool intent: the word "profile"
+        // is irrelevant, the constraint is what enforces the evidence.
+        let temp = tempfile::tempdir().unwrap();
+        let (base_url, handle) = spawn_mock("200 OK", answer);
+        write_mock_config(temp.path(), &base_url);
+        std::env::set_var("BROWNIE_WORKSPACE_ROOT", temp.path());
+        std::env::set_var("BROWNIE_TEST_LLM_API_KEY", "test-key");
+        std::env::set_var("BROWNIE_LLM_ALLOW_PROVIDER_ACCESS", "true");
+
+        let start = parse_line(
+            r#"{"jsonrpc":"2.0","id":4,"method":"task.start","params":{"goal":"What is a profile?","mode_id":"implementer","execution_constraints":{"requires_tool_execution":true}}}"#,
+        )
+        .result
+        .unwrap();
+        let task_id = start["task_id"].as_str().unwrap();
+        let run = parse_line(&format!(
+            r#"{{"jsonrpc":"2.0","id":5,"method":"task.run","params":{{"task_id":"{task_id}"}}}}"#
+        ));
+        if run.error.is_some() {
+            panic!("run error: {:?}", run.error);
+        }
+        assert_eq!(
+            run.result.unwrap()["status"],
+            "Failed",
+            "explicit requires_tool_execution must fail without evidence"
+        );
+        handle.join().unwrap();
     }
 
     #[test]
