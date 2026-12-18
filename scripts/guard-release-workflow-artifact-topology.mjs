@@ -58,6 +58,7 @@ export function validateReleaseWorkflowArtifactTopology(workflow) {
   const errors = [];
   const build = jobBlock(workflow, 'build-and-evidence');
   const roundtrip = jobBlock(workflow, 'artifact-roundtrip');
+  const aggregate = jobBlock(workflow, 'release-roundtrip-aggregate');
 
   if (!build) errors.push('release workflow must define build-and-evidence.');
   if (!roundtrip) errors.push('release workflow must define artifact-roundtrip.');
@@ -153,7 +154,21 @@ export function validateReleaseWorkflowArtifactTopology(workflow) {
       'release:supply-chain-artifact-evidence',
       'guard:supply-chain-artifact-evidence'
     ].includes(match[0]);
-    if (!inRoundtrip && !isBuildSupplyCollector) {
+    // The aggregate job may regenerate supply-chain evidence only inside the
+    // dedicated post-ingestion step, where all four bound physical artifacts
+    // are present; every other aggregate location stays out of scope.
+    const regenerateStep = stepBlock(aggregate, 'Regenerate supply-chain evidence for ingested artifacts');
+    const regenerateOffset = regenerateStep ? workflow.indexOf(regenerateStep) : -1;
+    const aggregateOffset = aggregate ? workflow.indexOf(aggregate) : -1;
+    const inAggregateRegenerate =
+      match[0] === 'release:supply-chain-artifact-evidence' &&
+      regenerateOffset >= 0 &&
+      aggregateOffset >= 0 &&
+      offset >= regenerateOffset &&
+      offset < regenerateOffset + regenerateStep.length &&
+      offset >= aggregateOffset &&
+      offset < aggregateOffset + aggregate.length;
+    if (!inRoundtrip && !isBuildSupplyCollector && !inAggregateRegenerate) {
       errors.push(`${match[0]} must not run outside the target-scoped artifact-roundtrip job.`);
     }
   }
@@ -169,7 +184,6 @@ export function validateReleaseWorkflowArtifactTopology(workflow) {
   if (positions.some((position) => position < 0) || positions.some((position, index) => index > 0 && position <= positions[index - 1])) {
     errors.push('artifact roundtrip evidence steps must run journey, soak, binding, collection, then upload in that order.');
   }
-  const aggregate = jobBlock(workflow, 'release-roundtrip-aggregate');
   requireMatch(aggregate, /^    needs: artifact-roundtrip$/m, 'aggregate must depend on every artifact-roundtrip job.', errors);
   requireMatch(stepBlock(aggregate, 'Download all bound release evidence'),
     /uses: actions\/download-artifact@v4[\s\S]*?pattern: release-evidence-\*\n\s+path: aggregate-download/u,
@@ -192,11 +206,19 @@ export function validateReleaseWorkflowArtifactTopology(workflow) {
   requireMatch(ingest, /\.zip\) unzip -q/u, 'aggregate must expand zip archives during evidence ingestion.', errors);
   requireMatch(ingest, /cp "\$bound\/artifact-evidence\.json" "\$canonical\/artifact-evidence\.json"/u,
     'aggregate must keep the bound uploaded artifact evidence authoritative.', errors);
+  const regenerateEvidence = stepBlock(aggregate, 'Regenerate supply-chain evidence for ingested artifacts');
+  requireMatch(regenerateEvidence,
+    /run: pnpm --workspace-root release:supply-chain-artifact-evidence$/m,
+    'aggregate must regenerate supply-chain evidence from the ingested artifacts so its checksums describe the run-bound binaries.', errors);
   const verifyReceiptPosition = aggregate.indexOf('- name: Verify aggregate release roundtrip receipts');
   const ingestPosition = aggregate.indexOf('- name: Ingest bound evidence into canonical release tree');
+  const regeneratePosition = aggregate.indexOf('- name: Regenerate supply-chain evidence for ingested artifacts');
   const shippingGatePosition = aggregate.indexOf('- name: Run real shipping gate');
   if (verifyReceiptPosition < 0 || ingestPosition <= verifyReceiptPosition || shippingGatePosition <= ingestPosition) {
     errors.push('aggregate must ingest bound evidence after receipt verification and before the shipping gate.');
+  }
+  if (regeneratePosition <= ingestPosition || shippingGatePosition <= regeneratePosition) {
+    errors.push('aggregate must regenerate supply-chain evidence after ingestion and before the shipping gate.');
   }
   requireMatch(stepBlock(aggregate, 'Run real shipping gate'),
     /^        run: \|\n          pnpm --workspace-root release:gate -- --evidence \.brownie\/release-evidence\/release-gate-receipt\.json$/m,

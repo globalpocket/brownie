@@ -345,6 +345,14 @@ jobs:
             rm -rf "$staging"
           done
 
+      - name: Regenerate supply-chain evidence for ingested artifacts
+        # Ingestion replaces the tracked evidence binaries with this run's
+        # physical payloads, so the committed supply-chain checksums no
+        # longer describe the tree. Regenerate the evidence (checksums,
+        # SHA256SUMS, provenance, SBOM) from disk before the shipping gate's
+        # node_check validates it, so the guard sees run-bound evidence.
+        run: pnpm --workspace-root release:supply-chain-artifact-evidence
+
       - name: Run real shipping gate
         env:
           # The tracked owner-local manifest targets SSH release VMs that

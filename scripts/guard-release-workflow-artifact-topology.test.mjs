@@ -139,3 +139,32 @@ test('aggregate topology rejects a shipping gate that skips bound evidence inges
     assert.throws(() => runReleaseWorkflowArtifactTopologyGuard({ workflow: workflow.replace(before, after) }), diagnostic);
   }
 });
+
+test('aggregate topology rejects a shipping gate that skips supply-chain evidence regeneration', () => {
+  const workflow = fs.readFileSync(workflowPath, 'utf8');
+  for (const [before, after, diagnostic] of [
+    ['      - name: Regenerate supply-chain evidence for ingested artifacts\n', '      - name: Skip supply-chain evidence regeneration\n', /must regenerate supply-chain evidence from the ingested artifacts/],
+    ['run: pnpm --workspace-root release:supply-chain-artifact-evidence\n', 'run: pnpm --workspace-root release:owner-governance-evidence\n', /must regenerate supply-chain evidence from the ingested artifacts/],
+  ]) {
+    assert.ok(workflow.includes(before));
+    assert.throws(() => runReleaseWorkflowArtifactTopologyGuard({ workflow: workflow.replace(before, after) }), diagnostic);
+  }
+  const regeneratePosition = workflow.indexOf('- name: Regenerate supply-chain evidence for ingested artifacts');
+  const ingestPosition = workflow.indexOf('- name: Ingest bound evidence into canonical release tree');
+  const shippingGatePosition = workflow.indexOf('- name: Run real shipping gate');
+  assert.ok(ingestPosition < regeneratePosition && regeneratePosition < shippingGatePosition);
+  // Moving regeneration ahead of ingestion must be rejected: the evidence has
+  // to describe the ingested binaries, not the pre-ingest tracked ones.
+  const reordered = workflow.replace(
+    /      - name: Regenerate supply-chain evidence for ingested artifacts\n[\s\S]*?\n\n(?=      - name: Run real shipping gate)/u,
+    ''
+  ).replace(
+    '      - name: Ingest bound evidence into canonical release tree',
+    `      - name: Regenerate supply-chain evidence for ingested artifacts
+        run: pnpm --workspace-root release:supply-chain-artifact-evidence
+
+      - name: Ingest bound evidence into canonical release tree`
+  );
+  assert.notStrictEqual(reordered, workflow);
+  assert.throws(() => runReleaseWorkflowArtifactTopologyGuard({ workflow: reordered }), /must regenerate supply-chain evidence after ingestion and before the shipping gate/);
+});
