@@ -181,6 +181,23 @@ export function validateReleaseWorkflowArtifactTopology(workflow) {
   requireMatch(stepBlock(aggregate, 'Upload aggregate release roundtrip receipt'),
     /path: release-roundtrip-aggregate\.json\n\s+if-no-files-found: error/u,
     'aggregate must upload its verified receipt.', errors);
+  requireMatch(aggregate, /^      BROWNIE_RELEASE_LOCAL_ARTIFACT_OUT_ROOT: \.brownie\/release-evidence\/local-artifact-scratch$/m,
+    'aggregate must rebuild local artifacts into the scratch out root so ingested bound evidence stays intact.', errors);
+  const ingest = stepBlock(aggregate, 'Ingest bound evidence into canonical release tree');
+  requireMatch(ingest, /bundles=\(aggregate-download\/release-evidence-\*\/\)/u,
+    'aggregate must ingest every downloaded bound evidence bundle.', errors);
+  requireMatch(ingest, /canonical="\.brownie\/release-evidence\/artifacts\/\$target"/u,
+    'aggregate must ingest bound evidence into the canonical release evidence tree.', errors);
+  requireMatch(ingest, /\.tar\.gz\) tar -xzf/u, 'aggregate must expand tar.gz archives during evidence ingestion.', errors);
+  requireMatch(ingest, /\.zip\) unzip -q/u, 'aggregate must expand zip archives during evidence ingestion.', errors);
+  requireMatch(ingest, /cp "\$bound\/artifact-evidence\.json" "\$canonical\/artifact-evidence\.json"/u,
+    'aggregate must keep the bound uploaded artifact evidence authoritative.', errors);
+  const verifyReceiptPosition = aggregate.indexOf('- name: Verify aggregate release roundtrip receipts');
+  const ingestPosition = aggregate.indexOf('- name: Ingest bound evidence into canonical release tree');
+  const shippingGatePosition = aggregate.indexOf('- name: Run real shipping gate');
+  if (verifyReceiptPosition < 0 || ingestPosition <= verifyReceiptPosition || shippingGatePosition <= ingestPosition) {
+    errors.push('aggregate must ingest bound evidence after receipt verification and before the shipping gate.');
+  }
   requireMatch(stepBlock(aggregate, 'Run real shipping gate'),
     /^        run: \|\n          pnpm --workspace-root release:gate -- --evidence \.brownie\/release-evidence\/release-gate-receipt\.json$/m,
     'aggregate must run the real (non-dry-run) shipping gate after final aggregation.', errors);

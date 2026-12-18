@@ -127,3 +127,15 @@ test('downloaded upload-artifact topology is rebound and consumed by the collect
     else process.env.GITHUB_SHA = previousSha;
   }
 });
+
+test('aggregate topology rejects a shipping gate that skips bound evidence ingestion', () => {
+  const workflow = fs.readFileSync(workflowPath, 'utf8');
+  for (const [before, after, diagnostic] of [
+    ['      - name: Ingest bound evidence into canonical release tree\n', '      - name: Skip bound evidence ingestion\n', /must ingest bound evidence into the canonical release evidence tree/],
+    ['cp "$bound/artifact-evidence.json" "$canonical/artifact-evidence.json"', 'cp "$bound/roundtrip-target-receipt.json" "$canonical/artifact-evidence.json"', /bound uploaded artifact evidence authoritative/],
+    ['BROWNIE_RELEASE_LOCAL_ARTIFACT_OUT_ROOT: .brownie/release-evidence/local-artifact-scratch', 'BROWNIE_RELEASE_LOCAL_ARTIFACT_OUT_ROOT: .brownie/release-evidence/artifacts', /scratch out root/],
+  ]) {
+    assert.ok(workflow.includes(before));
+    assert.throws(() => runReleaseWorkflowArtifactTopologyGuard({ workflow: workflow.replace(before, after) }), diagnostic);
+  }
+});

@@ -237,6 +237,11 @@ jobs:
     name: Aggregate release roundtrip receipts
     needs: artifact-roundtrip
     runs-on: ubuntu-latest
+    env:
+      # The shipping gate rebuilds the runner-native local target to prove
+      # buildability. Redirect that rebuild into a scratch tree so it cannot
+      # overwrite the run-bound evidence ingested from the matrix jobs.
+      BROWNIE_RELEASE_LOCAL_ARTIFACT_OUT_ROOT: .brownie/release-evidence/local-artifact-scratch
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -291,6 +296,54 @@ jobs:
           name: release-roundtrip-aggregate
           path: release-roundtrip-aggregate.json
           if-no-files-found: error
+
+      - name: Ingest bound evidence into canonical release tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          bundles=(aggregate-download/release-evidence-*/)
+          if [ "${#bundles[@]}" -eq 0 ]; then
+            echo "No bound evidence bundles found under aggregate-download." >&2
+            exit 1
+          fi
+          for bundle in "${bundles[@]}"; do
+            target="$(basename "$bundle")"
+            target="${target#release-evidence-}"
+            bound="$bundle/artifacts/$target"
+            canonical=".brownie/release-evidence/artifacts/$target"
+            test -f "$bound/artifact-evidence.json"
+            test -f "$bound/runtime-journey-evidence.json"
+            test -f "$bound/runtime-stateful-soak-evidence.json"
+            test -f "$bound/roundtrip-target-receipt.json"
+            archive="$bound/brownie-$target.tar.gz"
+            if [ ! -f "$archive" ]; then
+              archive="$bound/brownie-$target.zip"
+            fi
+            test -f "$archive"
+            staging="$(mktemp -d)"
+            case "$archive" in
+              *.tar.gz) tar -xzf "$archive" -C "$staging" ;;
+              *.zip) unzip -q "$archive" -d "$staging" ;;
+              *)
+                echo "Unsupported portable archive name: $archive" >&2
+                exit 1
+                ;;
+            esac
+            # The portable archive carries the physical payload (binary,
+            # runtime companion, smoke evidence, checksums) that the
+            # shipping gate's evidence binding requires on disk. Restore the
+            # bound uploaded evidence files afterwards so the canonical tree
+            # keeps the run-bound paths, checksums, and receipts.
+            mkdir -p "$canonical"
+            cp -R "$staging"/. "$canonical"/
+            cp "$bound/artifact-evidence.json" "$canonical/artifact-evidence.json"
+            cp "$bound/runtime-journey-evidence.json" "$canonical/runtime-journey-evidence.json"
+            cp "$bound/runtime-stateful-soak-evidence.json" "$canonical/runtime-stateful-soak-evidence.json"
+            cp "$bound/roundtrip-target-receipt.json" "$canonical/roundtrip-target-receipt.json"
+            cp "$archive" "$canonical/"
+            rm -rf "$staging"
+          done
 
       - name: Run real shipping gate
         env:

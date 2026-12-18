@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-import { isSourceStateClean } from './release-local-artifacts-all.mjs';
+import { isSourceStateClean, localArtifactOutDir, localArtifactOutRoot } from './release-local-artifacts-all.mjs';
 
 function createSourceStateFixture() {
   const repoRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'brownie-source-state-test-'));
@@ -51,6 +51,26 @@ test('tracked source changes still make the source state dirty', () => {
   } finally {
     fs.rmSync(repoRoot, { recursive: true, force: true });
   }
+});
+
+test('local artifact out dir defaults to the canonical release evidence tree', () => {
+  assert.equal(localArtifactOutRoot({}), '.brownie/release-evidence/artifacts');
+  assert.equal(localArtifactOutDir({ id: 'linux-x64' }, {}), '.brownie/release-evidence/artifacts/linux-x64');
+});
+
+test('local artifact out dir honors the scratch out root override', () => {
+  assert.equal(
+    localArtifactOutRoot({ BROWNIE_RELEASE_LOCAL_ARTIFACT_OUT_ROOT: ' .brownie/release-evidence/local-artifact-scratch/ ' }),
+    '.brownie/release-evidence/local-artifact-scratch'
+  );
+  assert.equal(
+    localArtifactOutDir({ id: 'linux-x64' }, { BROWNIE_RELEASE_LOCAL_ARTIFACT_OUT_ROOT: '.brownie/release-evidence/local-artifact-scratch' }),
+    '.brownie/release-evidence/local-artifact-scratch/linux-x64'
+  );
+});
+
+test('local artifact out root rejects an override that resolves to an empty path', () => {
+  assert.throws(() => localArtifactOutRoot({ BROWNIE_RELEASE_LOCAL_ARTIFACT_OUT_ROOT: '///' }), /non-empty repository-relative path/);
 });
 
 test('source changes alongside evidence rewrites still fail closed', () => {
