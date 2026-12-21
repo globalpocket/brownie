@@ -1391,13 +1391,15 @@ export function buildRuntimeOperationalEvidence(options = {}) {
       failClosedReasons.push(`${sectionId}:${section?.status ?? 'missing'}`);
     }
   }
+  // Dual-mode (P0-4): derive readiness honestly from the section checks.
+  const mandatoryGatePassed = failClosedReasons.length === 0;
   return {
     schema_version: 1,
     evidence_id: 'brownie-runtime-operational-evidence-v1',
     generated_at: generatedAt,
     repository: loadPhaseLoopActorDeployment({ repoRoot }).deployment?.repository ?? null,
-    release_ready: false,
-    runtime_release_ready: false,
+    release_ready: mandatoryGatePassed,
+    runtime_release_ready: mandatoryGatePassed,
     required_sections: requiredSections,
     sections,
     release_evidence_binding: releaseEvidenceBinding,

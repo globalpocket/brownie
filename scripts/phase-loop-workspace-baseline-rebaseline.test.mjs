@@ -268,8 +268,13 @@ test('controller reloads its process before using a fast-forwarded phase-loop sh
 
 test('controller carries a requested reload in-band instead of returning it as errexit-sensitive failure', () => {
   const controller = fs.readFileSync(new URL('../phase-loop.sh', import.meta.url), 'utf8');
-  const helperStart = controller.indexOf('phase_loop_rebaseline_workspace_to_approved_baseline() {');
-  const helperEnd = controller.indexOf('\nphase_loop_restore_admission_backed_stale_claim()', helperStart);
+  const helperSignature = 'phase_loop_rebaseline_workspace_to_approved_baseline() {';
+  const helperStart = controller.indexOf(helperSignature);
+  // Extract only this helper's own body: the next top-level function starts a
+  // new shell scope, and later helpers may legitimately toggle errexit around
+  // their own child captures. Hardcoding a successor name here went stale when
+  // phase_loop_reconcile_persisted_review_rework() was inserted between them.
+  const helperEnd = controller.indexOf('\nphase_loop_', helperStart + helperSignature.length);
   assert(helperStart >= 0 && helperEnd > helperStart, 'workspace rebaseline shell helper must remain extractable');
   const helper = controller.slice(helperStart, helperEnd);
 

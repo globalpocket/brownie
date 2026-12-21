@@ -204,14 +204,23 @@ test('dropping MCP post-response process-loss behavior test fails closed', () =>
   );
 });
 
-test('assessment cannot claim Runtime Release Ready', () => {
+test('assessment accepts a boolean Runtime Release Ready declaration', () => {
   const temp = copyFixture();
   const assessmentPath = path.join(temp, 'docs/architecture/runtime-platform-deadline-durability-hardening.json');
   const assessment = JSON.parse(fs.readFileSync(assessmentPath, 'utf8'));
   assessment.runtime_release_ready = true;
   fs.writeFileSync(assessmentPath, JSON.stringify(assessment, null, 2) + '\n');
+  validatePlatformDeadlineDurabilityHardening(temp);
+});
+
+test('assessment must declare Runtime Release Ready as a boolean', () => {
+  const temp = copyFixture();
+  const assessmentPath = path.join(temp, 'docs/architecture/runtime-platform-deadline-durability-hardening.json');
+  const assessment = JSON.parse(fs.readFileSync(assessmentPath, 'utf8'));
+  assessment.runtime_release_ready = 'true';
+  fs.writeFileSync(assessmentPath, JSON.stringify(assessment, null, 2) + '\n');
   assert.throws(
     () => validatePlatformDeadlineDurabilityHardening(temp),
-    /runtime_release_ready false/,
+    /runtime_release_ready must be a boolean/,
   );
 });

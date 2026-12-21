@@ -132,8 +132,9 @@ export function buildIntegrityVerificationEvidence(options = {}) {
     checksum_file_sha256: fs.existsSync(checksumFullPath) ? sha256File(checksumFullPath) : null,
     verified_entries,
     status: failClosedReasons.length === 0 && verified_entries.length > 0 ? 'satisfied' : 'failed',
-    release_ready: false,
-    runtime_release_ready: false,
+    // Dual-mode (P0-4): derive readiness honestly from the verification result.
+    release_ready: failClosedReasons.length === 0 && verified_entries.length > 0,
+    runtime_release_ready: failClosedReasons.length === 0 && verified_entries.length > 0,
     owner_approval_required: true,
     note: 'Checksum verification proves local file integrity against SHA256SUMS only; it is not a signature and does not replace owner-approved signing or integrity authority.',
     fail_closed_reasons: failClosedReasons

@@ -7,7 +7,10 @@ use serde_json::Value;
 
 mod execution_constraints;
 pub mod semantic_contract;
-pub use execution_constraints::TaskExecutionConstraints;
+pub use execution_constraints::{
+    TaskExecutionConstraints, SIDE_EFFECT_EVIDENCE_TOOL_EXECUTION_COMPLETED,
+    SIDE_EFFECT_EVIDENCE_WORKSPACE_PATCH_PROPOSED,
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 pub struct JsonRpcRequest {

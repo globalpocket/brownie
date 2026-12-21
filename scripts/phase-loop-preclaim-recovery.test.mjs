@@ -24,6 +24,7 @@ function makeFixture({ repairableCycle = true } = {}) {
     'phase-loop-delivery-integrity.mjs',
     'phase-loop-historical-derived-delivery-integrity.mjs',
     'phase-loop-bounded-scope.mjs',
+    'phase-loop-task-constraints.mjs',
     'repair-todo-decomposition.mjs'
   ]) {
     fs.copyFileSync(path.join(repositoryRoot, 'scripts', file), path.join(root, 'scripts', file));

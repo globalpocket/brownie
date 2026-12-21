@@ -214,6 +214,12 @@ export const requiredReleaseGateCommands = [
     args: ['--workspace-root', 'guard:local-release-targets']
   },
   {
+    id: 'local_release_artifacts_all_test',
+    category: 'brownie_release_guard',
+    command: 'pnpm',
+    args: ['--workspace-root', 'release:local-artifacts:all:test']
+  },
+  {
     id: 'local_release_artifacts_all',
     category: 'brownie_release_guard',
     command: 'pnpm',
@@ -707,6 +713,22 @@ export function runReleaseGate(options = {}) {
   return evidence;
 }
 
+// P0-4 item 4: the shipping decision requires BOTH the mandatory command gate
+// and runtime release readiness. Dry-run plans are advisory and never fail.
+export function releaseGateExitCode(evidence, options = {}) {
+  if (options.dryRun) {
+    return 0;
+  }
+  if (
+    !evidence ||
+    evidence.mandatory_gate_passed !== true ||
+    evidence.runtime_release_ready !== true
+  ) {
+    return 1;
+  }
+  return 0;
+}
+
 if (isMainModule()) {
   try {
     const options = parseArgs(process.argv.slice(2));
@@ -738,7 +760,7 @@ if (isMainModule()) {
       fs.writeFileSync(options.evidencePath, output);
     }
     process.stdout.write(output);
-    if (!options.dryRun && evidence.mandatory_gate_passed !== true) {
+    if (releaseGateExitCode(evidence, { dryRun: options.dryRun }) !== 0) {
       process.exit(1);
     }
   } catch (error) {

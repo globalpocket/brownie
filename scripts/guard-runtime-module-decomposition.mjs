@@ -115,7 +115,9 @@ export function validateRuntimeModuleDecompositionAssessment(root = REPO_ROOT) {
     'assessment must target runtime-module-decomposition-reevaluation',
     errors,
   );
-  assert(assessment.runtime_release_ready === false, 'assessment must keep runtime_release_ready false', errors);
+  // Dual-mode (P0-4): the assessment may declare either readiness state; closure
+  // checks below remain unconditional.
+  assert(typeof assessment.runtime_release_ready === 'boolean', 'assessment runtime_release_ready must be a boolean', errors);
   assert(
     assessment.closure?.debt_classification === 'closed',
     'module decomposition reevaluation closure must be explicit',

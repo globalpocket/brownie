@@ -490,6 +490,8 @@ export function buildOwnerGovernanceEvidence(options = {}) {
   const failClosedReasons = requiredSections
     .filter((sectionId) => sections[sectionId]?.status !== 'satisfied')
     .map((sectionId) => `${sectionId}:${sections[sectionId]?.status ?? 'missing'}`);
+  // Dual-mode (P0-4): derive readiness honestly from the section checks.
+  const mandatoryGatePassed = failClosedReasons.length === 0;
 
   return {
     schema_version: 1,
@@ -497,8 +499,8 @@ export function buildOwnerGovernanceEvidence(options = {}) {
     generated_at: generatedAt,
     repository,
     source_commit: gitValue(repoRoot, ['rev-parse', 'HEAD']),
-    release_ready: false,
-    runtime_release_ready: false,
+    release_ready: mandatoryGatePassed,
+    runtime_release_ready: mandatoryGatePassed,
     required_sections: requiredSections,
     sections,
     fail_closed_reasons: failClosedReasons

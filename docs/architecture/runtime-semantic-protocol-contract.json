@@ -4208,7 +4208,7 @@
         "product_continuation_source"
       ],
       "param_type": "TaskStartParams",
-      "request_recursive_schema_fingerprint": "shape-fnv1a64:04b74c0ab4aaa969",
+      "request_recursive_schema_fingerprint": "shape-fnv1a64:b6a2ab63d92293b0",
       "request_schema": {
         "deny_unknown_fields": true,
         "field_shape_fingerprint": "shape-fnv1a64:195a7ed5e9a205c8",
@@ -4400,7 +4400,7 @@
       "result_schema_ref": "#/type_schemas/TaskStartResult",
       "result_semantics": "TaskStartResult",
       "result_type": "TaskStartResult",
-      "schema_fingerprint": "shape-fnv1a64:c29df5dc4b7d8e2f",
+      "schema_fingerprint": "shape-fnv1a64:6e1e3abb7336c99f",
       "trace_binding_validation": {
         "request_schema_status": "valid",
         "result_schema_status": "valid",
@@ -4449,7 +4449,7 @@
       "required_fields": [
         "task_id"
       ],
-      "result_recursive_schema_fingerprint": "shape-fnv1a64:a51a5ac9fd7c0540",
+      "result_recursive_schema_fingerprint": "shape-fnv1a64:4ce7ffea82cfe2f9",
       "result_schema": {
         "deny_unknown_fields": false,
         "field_shape_fingerprint": "shape-fnv1a64:fdd42e7034a8a463",
@@ -4700,7 +4700,7 @@
       "result_schema_ref": "#/type_schemas/TaskRecord",
       "result_semantics": "TaskRecord",
       "result_type": "TaskRecord",
-      "schema_fingerprint": "shape-fnv1a64:2084ecc774504be3",
+      "schema_fingerprint": "shape-fnv1a64:2e03996354f96e14",
       "trace_binding_validation": {
         "request_schema_status": "valid",
         "result_schema_status": "valid",
@@ -5227,7 +5227,7 @@
       "required_fields": [
         "task_id"
       ],
-      "result_recursive_schema_fingerprint": "shape-fnv1a64:783153d589d99eed",
+      "result_recursive_schema_fingerprint": "shape-fnv1a64:75499ad7bf109468",
       "result_schema": {
         "deny_unknown_fields": false,
         "field_shape_fingerprint": "shape-fnv1a64:f8daecb217ef1613",
@@ -5282,7 +5282,7 @@
       "result_schema_ref": "#/type_schemas/TaskInspectResult",
       "result_semantics": "TaskInspectResult",
       "result_type": "TaskInspectResult",
-      "schema_fingerprint": "shape-fnv1a64:f999695ef797381a",
+      "schema_fingerprint": "shape-fnv1a64:28ad43f61cc850b7",
       "trace_binding_validation": {
         "request_schema_status": "valid",
         "result_schema_status": "valid",
@@ -5334,7 +5334,7 @@
       "request_schema_ref": "#/type_schemas/TaskListParams",
       "request_semantics": "List bounded task progress overview",
       "required_fields": [],
-      "result_recursive_schema_fingerprint": "shape-fnv1a64:ec950315ca2fc759",
+      "result_recursive_schema_fingerprint": "shape-fnv1a64:c0367c15356e608e",
       "result_schema": {
         "deny_unknown_fields": false,
         "field_shape_fingerprint": "shape-fnv1a64:25faeef432d4903f",
@@ -5367,7 +5367,7 @@
       "result_schema_ref": "#/type_schemas/TaskListResult",
       "result_semantics": "TaskListResult",
       "result_type": "TaskListResult",
-      "schema_fingerprint": "shape-fnv1a64:9d76648be7dad020",
+      "schema_fingerprint": "shape-fnv1a64:248f2baf9d25f9bb",
       "trace_binding_validation": {
         "request_schema_status": "valid",
         "result_schema_status": "valid",
@@ -6681,7 +6681,7 @@
         "journey_execution"
       ],
       "param_type": "HeadlessRunDriveParams",
-      "request_recursive_schema_fingerprint": "shape-fnv1a64:9114ce732ffe1349",
+      "request_recursive_schema_fingerprint": "shape-fnv1a64:ca3894309bc8c636",
       "request_schema": {
         "deny_unknown_fields": true,
         "field_shape_fingerprint": "shape-fnv1a64:8e23cae0f3b72981",
@@ -7259,7 +7259,7 @@
       "result_schema_ref": "#/type_schemas/HeadlessRunDriveResult",
       "result_semantics": "HeadlessRunDriveResult",
       "result_type": "HeadlessRunDriveResult",
-      "schema_fingerprint": "shape-fnv1a64:def736b7342d7c6d",
+      "schema_fingerprint": "shape-fnv1a64:68558665e0a5ce47",
       "trace_binding_validation": {
         "request_schema_status": "valid",
         "result_schema_status": "valid",
@@ -20237,6 +20237,17 @@
                 "array",
                 "null"
               ]
+            },
+            "required_evidence": {
+              "description": "Explicit evidence kinds that must each be present for completion. Supported kinds: `tool_execution_completed`, `workspace_patch_proposed`. Unknown or duplicated kinds fail validation (fail closed).",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "requires_tool_execution": {
+              "description": "The task contractually requires Runtime side-effect evidence (a tool execution completion or a workspace patch proposal) before it may complete. Goal text never implies this requirement; callers that need side effects must state it here.",
+              "type": "boolean"
             },
             "requires_workspace_write_proposal": {
               "default": false,
@@ -33997,6 +34008,17 @@
                 "null"
               ]
             },
+            "required_evidence": {
+              "description": "Explicit evidence kinds that must each be present for completion. Supported kinds: `tool_execution_completed`, `workspace_patch_proposed`. Unknown or duplicated kinds fail validation (fail closed).",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "requires_tool_execution": {
+              "description": "The task contractually requires Runtime side-effect evidence (a tool execution completion or a workspace patch proposal) before it may complete. Goal text never implies this requirement; callers that need side effects must state it here.",
+              "type": "boolean"
+            },
             "requires_workspace_write_proposal": {
               "default": false,
               "type": "boolean"
@@ -35198,6 +35220,17 @@
                 "array",
                 "null"
               ]
+            },
+            "required_evidence": {
+              "description": "Explicit evidence kinds that must each be present for completion. Supported kinds: `tool_execution_completed`, `workspace_patch_proposed`. Unknown or duplicated kinds fail validation (fail closed).",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "requires_tool_execution": {
+              "description": "The task contractually requires Runtime side-effect evidence (a tool execution completion or a workspace patch proposal) before it may complete. Goal text never implies this requirement; callers that need side effects must state it here.",
+              "type": "boolean"
             },
             "requires_workspace_write_proposal": {
               "default": false,
@@ -36660,6 +36693,17 @@
                 "array",
                 "null"
               ]
+            },
+            "required_evidence": {
+              "description": "Explicit evidence kinds that must each be present for completion. Supported kinds: `tool_execution_completed`, `workspace_patch_proposed`. Unknown or duplicated kinds fail validation (fail closed).",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "requires_tool_execution": {
+              "description": "The task contractually requires Runtime side-effect evidence (a tool execution completion or a workspace patch proposal) before it may complete. Goal text never implies this requirement; callers that need side effects must state it here.",
+              "type": "boolean"
             },
             "requires_workspace_write_proposal": {
               "default": false,
@@ -38675,6 +38719,17 @@
                 "array",
                 "null"
               ]
+            },
+            "required_evidence": {
+              "description": "Explicit evidence kinds that must each be present for completion. Supported kinds: `tool_execution_completed`, `workspace_patch_proposed`. Unknown or duplicated kinds fail validation (fail closed).",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "requires_tool_execution": {
+              "description": "The task contractually requires Runtime side-effect evidence (a tool execution completion or a workspace patch proposal) before it may complete. Goal text never implies this requirement; callers that need side effects must state it here.",
+              "type": "boolean"
             },
             "requires_workspace_write_proposal": {
               "default": false,

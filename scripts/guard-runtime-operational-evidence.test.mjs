@@ -748,9 +748,17 @@ test('Runtime guard rejects JSON redirected to a build directory despite matchin
 });
 
 test('Runtime guard direct entry point cannot bypass referenced receipt checks', () => {
-  const result = runRuntimeOperationalEvidenceGuard({ ...validEvidence(), validateBoundEvidence: false });
-  assert.equal(result.valid, false);
-  assert(result.errors.some(error => error.includes('regular file within the repository')));
+  // The referenced receipt paths must stay unresolvable under the guard's
+  // repoRoot so the forced bound-evidence validation is deterministic. The
+  // aggregate release job ingests run-bound journey/soak receipts into the
+  // canonical evidence tree, so relying on the real checkout would make this
+  // check depend on the tree state instead of the bypass behaviour.
+  const repoRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'brownie-direct-entry-test-'));
+  try {
+    const result = runRuntimeOperationalEvidenceGuard({ ...validEvidence(), repoRoot, validateBoundEvidence: false });
+    assert.equal(result.valid, false);
+    assert(result.errors.some(error => error.includes('regular file within the repository')));
+  } finally { fs.rmSync(repoRoot, { recursive: true, force: true }); }
 });
 
 test('accepts satisfied runtime operational evidence', () => {
@@ -859,9 +867,27 @@ test('rejects satisfied golden journey without complete lifecycle evidence', () 
   assert(errors.some((error) => error.includes('workspace_mutation_observed must be true')));
 });
 
-test('rejects release-ready claims', () => {
-  const errors = validateRuntimeOperationalEvidence(validEvidence({ runtime_release_ready: true }));
-  assert(errors.some((error) => error.includes('runtime_release_ready true')));
+test('accepts fully satisfied runtime operational evidence declaring release ready', () => {
+  const errors = validateRuntimeOperationalEvidence(validEvidence({
+    release_ready: true,
+    runtime_release_ready: true
+  }));
+  assert.deepEqual(errors, []);
+});
+
+test('rejects release-ready claims that still carry fail-closed reasons', () => {
+  const errors = validateRuntimeOperationalEvidence(validEvidence({
+    runtime_release_ready: true,
+    fail_closed_reasons: ['soak_test:not_completed']
+  }));
+  assert(errors.some((error) => error.includes('declaring release readiness must not carry fail_closed_reasons')));
+});
+
+test('rejects non-boolean release readiness flags in runtime operational evidence', () => {
+  const errors = validateRuntimeOperationalEvidence(validEvidence({ runtime_release_ready: 'true' }));
+  assert(errors.some((error) => error.includes('runtime_release_ready must be a boolean')));
+  const releaseErrors = validateRuntimeOperationalEvidence(validEvidence({ release_ready: 1 }));
+  assert(releaseErrors.some((error) => error.includes('release_ready must be a boolean')));
 });
 
 test('validates fail-closed evidence with golden journey artifacts', () => {

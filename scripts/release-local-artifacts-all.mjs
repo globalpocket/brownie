@@ -81,8 +81,38 @@ function run(command, args, options = {}) {
   };
 }
 
-function isSourceStateClean(repoRoot) {
-  const result = run('git', ['diff-index', '--quiet', 'HEAD', '--'], { cwd: repoRoot, timeoutMs: 30_000 });
+// The shipping gate rewrites generated release evidence (dependency audit,
+// supply-chain evidence, gate receipts) before artifact orchestration runs.
+// Mirror the supply-chain source-tree check: tracked changes under the
+// generated evidence prefix are gate output, not source dirt. Any other
+// tracked change still fails closed.
+export const generatedReleaseEvidencePrefix = '.brownie/release-evidence';
+
+export function localArtifactOutRoot(env = process.env) {
+  const override = env.BROWNIE_RELEASE_LOCAL_ARTIFACT_OUT_ROOT;
+  if (typeof override === 'string' && override.trim().length > 0) {
+    const normalized = normalizeRelativePath(override.trim()).replace(/\/+$/, '');
+    if (normalized.length === 0) {
+      throw new Error('BROWNIE_RELEASE_LOCAL_ARTIFACT_OUT_ROOT must resolve to a non-empty repository-relative path.');
+    }
+    return normalized;
+  }
+  return `${generatedReleaseEvidencePrefix}/artifacts`;
+}
+
+export function localArtifactOutDir(target, env = process.env) {
+  return `${localArtifactOutRoot(env)}/${target.id}`;
+}
+
+export function isSourceStateClean(repoRoot) {
+  const result = run('git', [
+    'diff-index',
+    '--quiet',
+    'HEAD',
+    '--',
+    '.',
+    `:(exclude)${generatedReleaseEvidencePrefix}`
+  ], { cwd: repoRoot, timeoutMs: 30_000 });
   const clean = result.exit_code === 0;
   return {
     clean,
@@ -102,7 +132,7 @@ function powershellEncodedCommand(script) {
 }
 
 function remoteCommand(target) {
-  const outDir = `.brownie/release-evidence/artifacts/${target.id}`;
+  const outDir = localArtifactOutDir(target);
   if (target.shell === 'powershell') {
     const script = `Set-Location ${powershellQuote(target.workspace)}; pnpm.cmd --workspace-root run release:local-artifact -- --target ${powershellQuote(target.id)} --out-dir ${powershellQuote(outDir)}`;
     return `powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand ${powershellEncodedCommand(script)}`;
@@ -114,7 +144,7 @@ function remoteCommand(target) {
 }
 
 function runTarget(repoRoot, target) {
-  const outDir = `.brownie/release-evidence/artifacts/${target.id}`;
+  const outDir = localArtifactOutDir(target);
   if (target.kind === 'local') {
     return run('pnpm', ['--workspace-root', 'run', 'release:local-artifact', '--', '--target', target.id, '--out-dir', outDir], {
       cwd: repoRoot

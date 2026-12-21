@@ -368,13 +368,13 @@ function validateRuntimeReleaseContract(contract, options = {}) {
   requireValue(contract.phase === 'RRP-8.7', errors, `${contractPath} phase must be RRP-8.7.`);
 
   // Split dev format-check from strict ship gate:
-  // - strictMode=false (dev): require runtime_release_ready === false
+  // - strictMode=false (dev): validate evidence consistency for both ready states
   // - strictMode=true (ship gate): enforce strict readiness with audit and conditions
   if (!strictMode) {
     requireValue(
-      contract.runtime_release_ready === false,
+      typeof contract.runtime_release_ready === 'boolean',
       errors,
-      `${contractPath} must keep runtime_release_ready false until all release evidence exists.`
+      `${contractPath} runtime_release_ready must be a boolean.`
     );
   } else {
     requireValue(
@@ -424,9 +424,9 @@ function validateRuntimeReleaseContract(contract, options = {}) {
       requireValue(Array.isArray(condition.required_evidence) && condition.required_evidence.length > 0, errors, `${contractPath} ${id} required_evidence must be non-empty.`);
     }
   }
-  // Dev mode: validate condition format only; strict gate enforces consistency
-  // In strict mode with runtime_release_ready=true, require all conditions satisfied
-  if (strictMode && contract.runtime_release_ready === true) {
+  // Evidence consistency: whenever runtime_release_ready=true (dev or strict gate),
+  // every declared condition must be satisfied. Dev mode otherwise validates format only.
+  if (contract.runtime_release_ready === true) {
     const unsatisfied = conditions.filter((condition) => condition.status !== 'satisfied');
     requireValue(
       unsatisfied.length === 0,

@@ -73,7 +73,9 @@ export function validatePlatformDeadlineDurabilityHardening(root = REPO_ROOT) {
     'assessment must target platform-deadline-durability-hardening',
     errors,
   );
-  assert(assessment.runtime_release_ready === false, 'assessment must keep runtime_release_ready false', errors);
+  // Dual-mode (P0-4): the assessment may declare either readiness state; closure
+  // checks below remain unconditional.
+  assert(typeof assessment.runtime_release_ready === 'boolean', 'assessment runtime_release_ready must be a boolean', errors);
   assert(
     assessment.closure?.status === 'implemented_sufficient',
     'platform/deadline/durability assessment must record RRP-7.2 implemented_sufficient closure',

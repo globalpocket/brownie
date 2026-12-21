@@ -339,6 +339,16 @@ function git(repoRoot, args) {
   }).trim();
 }
 
+function isShallowRepository(repoRoot) {
+  try {
+    return git(repoRoot, ['rev-parse', '--is-shallow-repository']) === 'true';
+  } catch {
+    // A directory without a readable repository is not a shallow repository;
+    // the existing fail-closed checks below already report the missing source authority.
+    return false;
+  }
+}
+
 function gitDirtyFiles(repoRoot) {
   const output = git(repoRoot, ['status', '--porcelain=v1', '--untracked-files=all']);
   return output
@@ -481,6 +491,16 @@ function validateReleaseEvidence(repoRoot, errors) {
     // Missing history and Git lookup failures cannot establish source authority.
   }
   if (objectType !== 'commit') {
+    if (isShallowRepository(repoRoot)) {
+      errors.push({
+        code: 'shallow_repository_history_incomplete',
+        path: 'docs/architecture/runtime-release-readiness-audit.json',
+        actual: audit.audited_main_commit,
+        git_object_type: objectType,
+        message: 'Repository is a shallow clone, so the Readiness Audit audited_main_commit cannot be resolved and its ancestry cannot be proved. Check out the repository with full history (git fetch --unshallow, or actions/checkout with fetch-depth: 0) before running the shipping gate.'
+      });
+      return;
+    }
     errors.push({
       code: 'readiness_audit_main_commit_unresolved',
       path: 'docs/architecture/runtime-release-readiness-audit.json',

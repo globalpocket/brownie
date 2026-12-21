@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
   "provenance_id": "brownie-runtime-local-provenance-v1",
-  "source_commit": "6f45416c6559ca67f43eb43b1689d339a6e8811e",
+  "source_commit": "ea835bf4ffcb6bbd396bcac956745d2bb7eed525",
   "source_tree_dirty": true,
   "workflow_run_id": null,
-  "generated_at": "2026-11-09T15:33:08.581Z",
+  "generated_at": "2026-12-17T01:57:23.632Z",
   "sbom_path": ".brownie/release-evidence/brownie-runtime-sbom.json",
   "artifact_paths": [
     ".brownie/release-evidence/artifacts/darwin-arm64/brownie",

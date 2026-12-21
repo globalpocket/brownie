@@ -3,8 +3,8 @@
   "evidence_id": "brownie-supply-chain-artifact-evidence-v1",
   "phase": "RRP-8.4",
   "repository": null,
-  "generated_at": "2026-11-09T15:33:08.581Z",
-  "source_commit": "6f45416c6559ca67f43eb43b1689d339a6e8811e",
+  "generated_at": "2026-12-17T01:57:23.632Z",
+  "source_commit": "ea835bf4ffcb6bbd396bcac956745d2bb7eed525",
   "source_tree_dirty": true,
   "sourceCheckoutState": "dirty",
   "source_checkout": {
@@ -14,7 +14,7 @@
       "reason": "source_checkout_not_clean",
       "checkoutState": "dirty"
     },
-    "dirty_path_count": 1
+    "dirty_path_count": 23
   },
   "release_evidence_binding": {
     "schema_version": 1,
@@ -23,7 +23,7 @@
     "release_blocking": true,
     "target_count": 4,
     "satisfied_target_count": 0,
-    "binding_digest": "sha256:f681a529eb4339419d4fe118d93758f3f2fdec870bd4643a010f9ca36f98cadc",
+    "binding_digest": "sha256:95a0395e772ef9c6cca29f556d525919edc7024d372449e9d460af8072807420",
     "bindings": [
       {
         "target": "darwin-arm64",
@@ -46,6 +46,8 @@
           "tested_commit_missing_or_invalid",
           "package_sha256_missing",
           "runtime_sha256_missing",
+          "package_file_missing_or_sha_mismatch",
+          "runtime_file_missing_or_sha_mismatch",
           "roundtrip_journey_missing_or_invalid",
           "roundtrip_journey_target_mismatch",
           "roundtrip_journey_workflow_run_mismatch",
@@ -81,6 +83,8 @@
           "tested_commit_missing_or_invalid",
           "package_sha256_missing",
           "runtime_sha256_missing",
+          "package_file_missing_or_sha_mismatch",
+          "runtime_file_missing_or_sha_mismatch",
           "roundtrip_journey_missing_or_invalid",
           "roundtrip_journey_target_mismatch",
           "roundtrip_journey_workflow_run_mismatch",
@@ -116,6 +120,8 @@
           "tested_commit_missing_or_invalid",
           "package_sha256_missing",
           "runtime_sha256_missing",
+          "package_file_missing_or_sha_mismatch",
+          "runtime_file_missing_or_sha_mismatch",
           "roundtrip_journey_missing_or_invalid",
           "roundtrip_journey_target_mismatch",
           "roundtrip_journey_workflow_run_mismatch",
@@ -152,6 +158,8 @@
           "target_architecture_mismatch",
           "package_sha256_missing",
           "runtime_sha256_missing",
+          "package_file_missing_or_sha_mismatch",
+          "runtime_file_missing_or_sha_mismatch",
           "roundtrip_journey_missing_or_invalid",
           "roundtrip_journey_target_mismatch",
           "roundtrip_journey_workflow_run_mismatch",
@@ -168,10 +176,10 @@
       }
     ],
     "missing": [
-      "darwin-arm64:implementation_commit_missing_or_invalid,source_checkout_not_clean,source_identity_missing_or_invalid,workflow_run_id_missing,tested_commit_missing_or_invalid,package_sha256_missing,runtime_sha256_missing,roundtrip_journey_missing_or_invalid,roundtrip_journey_target_mismatch,roundtrip_journey_workflow_run_mismatch,roundtrip_journey_binary_sha_mismatch,roundtrip_journey_runtime_sha_mismatch,roundtrip_journey_checks_incomplete,stateful_soak_missing_or_invalid,stateful_soak_target_mismatch,stateful_soak_workflow_run_mismatch,stateful_soak_binary_sha_mismatch,stateful_soak_runtime_sha_mismatch,stateful_soak_checks_incomplete",
-      "linux-arm64:implementation_commit_missing_or_invalid,source_checkout_not_clean,source_identity_missing_or_invalid,workflow_run_id_missing,tested_commit_missing_or_invalid,package_sha256_missing,runtime_sha256_missing,roundtrip_journey_missing_or_invalid,roundtrip_journey_target_mismatch,roundtrip_journey_workflow_run_mismatch,roundtrip_journey_binary_sha_mismatch,roundtrip_journey_runtime_sha_mismatch,roundtrip_journey_checks_incomplete,stateful_soak_missing_or_invalid,stateful_soak_target_mismatch,stateful_soak_workflow_run_mismatch,stateful_soak_binary_sha_mismatch,stateful_soak_runtime_sha_mismatch,stateful_soak_checks_incomplete",
-      "linux-x64:implementation_commit_missing_or_invalid,source_checkout_not_clean,source_identity_missing_or_invalid,workflow_run_id_missing,tested_commit_missing_or_invalid,package_sha256_missing,runtime_sha256_missing,roundtrip_journey_missing_or_invalid,roundtrip_journey_target_mismatch,roundtrip_journey_workflow_run_mismatch,roundtrip_journey_binary_sha_mismatch,roundtrip_journey_runtime_sha_mismatch,roundtrip_journey_checks_incomplete,stateful_soak_missing_or_invalid,stateful_soak_target_mismatch,stateful_soak_workflow_run_mismatch,stateful_soak_binary_sha_mismatch,stateful_soak_runtime_sha_mismatch,stateful_soak_checks_incomplete",
-      "win32-x64:implementation_commit_missing_or_invalid,source_checkout_not_clean,source_identity_missing_or_invalid,workflow_run_id_missing,tested_commit_missing_or_invalid,target_architecture_mismatch,package_sha256_missing,runtime_sha256_missing,roundtrip_journey_missing_or_invalid,roundtrip_journey_target_mismatch,roundtrip_journey_workflow_run_mismatch,roundtrip_journey_binary_sha_mismatch,roundtrip_journey_runtime_sha_mismatch,roundtrip_journey_checks_incomplete,stateful_soak_missing_or_invalid,stateful_soak_target_mismatch,stateful_soak_workflow_run_mismatch,stateful_soak_binary_sha_mismatch,stateful_soak_runtime_sha_mismatch,stateful_soak_checks_incomplete"
+      "darwin-arm64:implementation_commit_missing_or_invalid,source_checkout_not_clean,source_identity_missing_or_invalid,workflow_run_id_missing,tested_commit_missing_or_invalid,package_sha256_missing,runtime_sha256_missing,package_file_missing_or_sha_mismatch,runtime_file_missing_or_sha_mismatch,roundtrip_journey_missing_or_invalid,roundtrip_journey_target_mismatch,roundtrip_journey_workflow_run_mismatch,roundtrip_journey_binary_sha_mismatch,roundtrip_journey_runtime_sha_mismatch,roundtrip_journey_checks_incomplete,stateful_soak_missing_or_invalid,stateful_soak_target_mismatch,stateful_soak_workflow_run_mismatch,stateful_soak_binary_sha_mismatch,stateful_soak_runtime_sha_mismatch,stateful_soak_checks_incomplete",
+      "linux-arm64:implementation_commit_missing_or_invalid,source_checkout_not_clean,source_identity_missing_or_invalid,workflow_run_id_missing,tested_commit_missing_or_invalid,package_sha256_missing,runtime_sha256_missing,package_file_missing_or_sha_mismatch,runtime_file_missing_or_sha_mismatch,roundtrip_journey_missing_or_invalid,roundtrip_journey_target_mismatch,roundtrip_journey_workflow_run_mismatch,roundtrip_journey_binary_sha_mismatch,roundtrip_journey_runtime_sha_mismatch,roundtrip_journey_checks_incomplete,stateful_soak_missing_or_invalid,stateful_soak_target_mismatch,stateful_soak_workflow_run_mismatch,stateful_soak_binary_sha_mismatch,stateful_soak_runtime_sha_mismatch,stateful_soak_checks_incomplete",
+      "linux-x64:implementation_commit_missing_or_invalid,source_checkout_not_clean,source_identity_missing_or_invalid,workflow_run_id_missing,tested_commit_missing_or_invalid,package_sha256_missing,runtime_sha256_missing,package_file_missing_or_sha_mismatch,runtime_file_missing_or_sha_mismatch,roundtrip_journey_missing_or_invalid,roundtrip_journey_target_mismatch,roundtrip_journey_workflow_run_mismatch,roundtrip_journey_binary_sha_mismatch,roundtrip_journey_runtime_sha_mismatch,roundtrip_journey_checks_incomplete,stateful_soak_missing_or_invalid,stateful_soak_target_mismatch,stateful_soak_workflow_run_mismatch,stateful_soak_binary_sha_mismatch,stateful_soak_runtime_sha_mismatch,stateful_soak_checks_incomplete",
+      "win32-x64:implementation_commit_missing_or_invalid,source_checkout_not_clean,source_identity_missing_or_invalid,workflow_run_id_missing,tested_commit_missing_or_invalid,target_architecture_mismatch,package_sha256_missing,runtime_sha256_missing,package_file_missing_or_sha_mismatch,runtime_file_missing_or_sha_mismatch,roundtrip_journey_missing_or_invalid,roundtrip_journey_target_mismatch,roundtrip_journey_workflow_run_mismatch,roundtrip_journey_binary_sha_mismatch,roundtrip_journey_runtime_sha_mismatch,roundtrip_journey_checks_incomplete,stateful_soak_missing_or_invalid,stateful_soak_target_mismatch,stateful_soak_workflow_run_mismatch,stateful_soak_binary_sha_mismatch,stateful_soak_runtime_sha_mismatch,stateful_soak_checks_incomplete"
     ]
   },
   "release_evidence_binding_summary": {
@@ -181,7 +189,7 @@
     "release_blocking": true,
     "target_count": 4,
     "satisfied_target_count": 0,
-    "binding_digest": "sha256:f681a529eb4339419d4fe118d93758f3f2fdec870bd4643a010f9ca36f98cadc"
+    "binding_digest": "sha256:95a0395e772ef9c6cca29f556d525919edc7024d372449e9d460af8072807420"
   },
   "release_ready": false,
   "runtime_release_ready": false,
@@ -203,7 +211,7 @@
       "lockfiles": [
         {
           "path": "Cargo.lock",
-          "sha256": "sha256:7b9d55ef26e75d150f51195aafbf39a8e5f65956c938d63de51c20d6715eb4fb"
+          "sha256": "sha256:e746a062d9b227c753a6832a341a688da465f0c5ecc8f576dc452c5f8ffe817c"
         },
         {
           "path": "pnpm-lock.yaml",
@@ -246,7 +254,7 @@
       "status": "satisfied",
       "release_blocking": true,
       "scanner": "brownie-high-confidence-secret-patterns-v1",
-      "scanned_tracked_file_count": 649,
+      "scanned_tracked_file_count": 708,
       "findings_count": 0,
       "findings": []
     },
@@ -254,14 +262,15 @@
       "status": "satisfied",
       "release_blocking": true,
       "path": ".brownie/release-evidence/brownie-runtime-sbom.json",
-      "sha256": "sha256:5d02b7bcbe7858cf4a161492f3bb943949995617c283e2d438a552c33645d2f9",
-      "component_count": 210
+      "sha256": "sha256:0614d4888c18f8142d5db06c225d8445ecc9fe1f8df3c07dc4935f41900e9ead",
+      "component_count": 214
     },
     "artifacts": {
       "status": "partial_source_identity_missing",
       "release_blocking": true,
       "required_platforms": [
         "linux-x64",
+        "linux-arm64",
         "darwin-arm64",
         "win32-x64"
       ],
@@ -285,7 +294,7 @@
         "release_blocking": true,
         "target_count": 4,
         "satisfied_target_count": 0,
-        "binding_digest": "sha256:f681a529eb4339419d4fe118d93758f3f2fdec870bd4643a010f9ca36f98cadc",
+        "binding_digest": "sha256:95a0395e772ef9c6cca29f556d525919edc7024d372449e9d460af8072807420",
         "bindings": [
           {
             "target": "darwin-arm64",
@@ -308,6 +317,8 @@
               "tested_commit_missing_or_invalid",
               "package_sha256_missing",
               "runtime_sha256_missing",
+              "package_file_missing_or_sha_mismatch",
+              "runtime_file_missing_or_sha_mismatch",
               "roundtrip_journey_missing_or_invalid",
               "roundtrip_journey_target_mismatch",
               "roundtrip_journey_workflow_run_mismatch",
@@ -343,6 +354,8 @@
               "tested_commit_missing_or_invalid",
               "package_sha256_missing",
               "runtime_sha256_missing",
+              "package_file_missing_or_sha_mismatch",
+              "runtime_file_missing_or_sha_mismatch",
               "roundtrip_journey_missing_or_invalid",
               "roundtrip_journey_target_mismatch",
               "roundtrip_journey_workflow_run_mismatch",
@@ -378,6 +391,8 @@
               "tested_commit_missing_or_invalid",
               "package_sha256_missing",
               "runtime_sha256_missing",
+              "package_file_missing_or_sha_mismatch",
+              "runtime_file_missing_or_sha_mismatch",
               "roundtrip_journey_missing_or_invalid",
               "roundtrip_journey_target_mismatch",
               "roundtrip_journey_workflow_run_mismatch",
@@ -414,6 +429,8 @@
               "target_architecture_mismatch",
               "package_sha256_missing",
               "runtime_sha256_missing",
+              "package_file_missing_or_sha_mismatch",
+              "runtime_file_missing_or_sha_mismatch",
               "roundtrip_journey_missing_or_invalid",
               "roundtrip_journey_target_mismatch",
               "roundtrip_journey_workflow_run_mismatch",
@@ -430,10 +447,10 @@
           }
         ],
         "missing": [
-          "darwin-arm64:implementation_commit_missing_or_invalid,source_checkout_not_clean,source_identity_missing_or_invalid,workflow_run_id_missing,tested_commit_missing_or_invalid,package_sha256_missing,runtime_sha256_missing,roundtrip_journey_missing_or_invalid,roundtrip_journey_target_mismatch,roundtrip_journey_workflow_run_mismatch,roundtrip_journey_binary_sha_mismatch,roundtrip_journey_runtime_sha_mismatch,roundtrip_journey_checks_incomplete,stateful_soak_missing_or_invalid,stateful_soak_target_mismatch,stateful_soak_workflow_run_mismatch,stateful_soak_binary_sha_mismatch,stateful_soak_runtime_sha_mismatch,stateful_soak_checks_incomplete",
-          "linux-arm64:implementation_commit_missing_or_invalid,source_checkout_not_clean,source_identity_missing_or_invalid,workflow_run_id_missing,tested_commit_missing_or_invalid,package_sha256_missing,runtime_sha256_missing,roundtrip_journey_missing_or_invalid,roundtrip_journey_target_mismatch,roundtrip_journey_workflow_run_mismatch,roundtrip_journey_binary_sha_mismatch,roundtrip_journey_runtime_sha_mismatch,roundtrip_journey_checks_incomplete,stateful_soak_missing_or_invalid,stateful_soak_target_mismatch,stateful_soak_workflow_run_mismatch,stateful_soak_binary_sha_mismatch,stateful_soak_runtime_sha_mismatch,stateful_soak_checks_incomplete",
-          "linux-x64:implementation_commit_missing_or_invalid,source_checkout_not_clean,source_identity_missing_or_invalid,workflow_run_id_missing,tested_commit_missing_or_invalid,package_sha256_missing,runtime_sha256_missing,roundtrip_journey_missing_or_invalid,roundtrip_journey_target_mismatch,roundtrip_journey_workflow_run_mismatch,roundtrip_journey_binary_sha_mismatch,roundtrip_journey_runtime_sha_mismatch,roundtrip_journey_checks_incomplete,stateful_soak_missing_or_invalid,stateful_soak_target_mismatch,stateful_soak_workflow_run_mismatch,stateful_soak_binary_sha_mismatch,stateful_soak_runtime_sha_mismatch,stateful_soak_checks_incomplete",
-          "win32-x64:implementation_commit_missing_or_invalid,source_checkout_not_clean,source_identity_missing_or_invalid,workflow_run_id_missing,tested_commit_missing_or_invalid,target_architecture_mismatch,package_sha256_missing,runtime_sha256_missing,roundtrip_journey_missing_or_invalid,roundtrip_journey_target_mismatch,roundtrip_journey_workflow_run_mismatch,roundtrip_journey_binary_sha_mismatch,roundtrip_journey_runtime_sha_mismatch,roundtrip_journey_checks_incomplete,stateful_soak_missing_or_invalid,stateful_soak_target_mismatch,stateful_soak_workflow_run_mismatch,stateful_soak_binary_sha_mismatch,stateful_soak_runtime_sha_mismatch,stateful_soak_checks_incomplete"
+          "darwin-arm64:implementation_commit_missing_or_invalid,source_checkout_not_clean,source_identity_missing_or_invalid,workflow_run_id_missing,tested_commit_missing_or_invalid,package_sha256_missing,runtime_sha256_missing,package_file_missing_or_sha_mismatch,runtime_file_missing_or_sha_mismatch,roundtrip_journey_missing_or_invalid,roundtrip_journey_target_mismatch,roundtrip_journey_workflow_run_mismatch,roundtrip_journey_binary_sha_mismatch,roundtrip_journey_runtime_sha_mismatch,roundtrip_journey_checks_incomplete,stateful_soak_missing_or_invalid,stateful_soak_target_mismatch,stateful_soak_workflow_run_mismatch,stateful_soak_binary_sha_mismatch,stateful_soak_runtime_sha_mismatch,stateful_soak_checks_incomplete",
+          "linux-arm64:implementation_commit_missing_or_invalid,source_checkout_not_clean,source_identity_missing_or_invalid,workflow_run_id_missing,tested_commit_missing_or_invalid,package_sha256_missing,runtime_sha256_missing,package_file_missing_or_sha_mismatch,runtime_file_missing_or_sha_mismatch,roundtrip_journey_missing_or_invalid,roundtrip_journey_target_mismatch,roundtrip_journey_workflow_run_mismatch,roundtrip_journey_binary_sha_mismatch,roundtrip_journey_runtime_sha_mismatch,roundtrip_journey_checks_incomplete,stateful_soak_missing_or_invalid,stateful_soak_target_mismatch,stateful_soak_workflow_run_mismatch,stateful_soak_binary_sha_mismatch,stateful_soak_runtime_sha_mismatch,stateful_soak_checks_incomplete",
+          "linux-x64:implementation_commit_missing_or_invalid,source_checkout_not_clean,source_identity_missing_or_invalid,workflow_run_id_missing,tested_commit_missing_or_invalid,package_sha256_missing,runtime_sha256_missing,package_file_missing_or_sha_mismatch,runtime_file_missing_or_sha_mismatch,roundtrip_journey_missing_or_invalid,roundtrip_journey_target_mismatch,roundtrip_journey_workflow_run_mismatch,roundtrip_journey_binary_sha_mismatch,roundtrip_journey_runtime_sha_mismatch,roundtrip_journey_checks_incomplete,stateful_soak_missing_or_invalid,stateful_soak_target_mismatch,stateful_soak_workflow_run_mismatch,stateful_soak_binary_sha_mismatch,stateful_soak_runtime_sha_mismatch,stateful_soak_checks_incomplete",
+          "win32-x64:implementation_commit_missing_or_invalid,source_checkout_not_clean,source_identity_missing_or_invalid,workflow_run_id_missing,tested_commit_missing_or_invalid,target_architecture_mismatch,package_sha256_missing,runtime_sha256_missing,package_file_missing_or_sha_mismatch,runtime_file_missing_or_sha_mismatch,roundtrip_journey_missing_or_invalid,roundtrip_journey_target_mismatch,roundtrip_journey_workflow_run_mismatch,roundtrip_journey_binary_sha_mismatch,roundtrip_journey_runtime_sha_mismatch,roundtrip_journey_checks_incomplete,stateful_soak_missing_or_invalid,stateful_soak_target_mismatch,stateful_soak_workflow_run_mismatch,stateful_soak_binary_sha_mismatch,stateful_soak_runtime_sha_mismatch,stateful_soak_checks_incomplete"
         ]
       },
       "release_evidence_binding_summary": {
@@ -443,7 +460,7 @@
         "release_blocking": true,
         "target_count": 4,
         "satisfied_target_count": 0,
-        "binding_digest": "sha256:f681a529eb4339419d4fe118d93758f3f2fdec870bd4643a010f9ca36f98cadc"
+        "binding_digest": "sha256:95a0395e772ef9c6cca29f556d525919edc7024d372449e9d460af8072807420"
       },
       "artifacts": [
         {
@@ -510,8 +527,8 @@
             "release_ready": false
           },
           "provenance_binding": {
-            "implementationCommit": "6f45416c6559ca67f43eb43b1689d339a6e8811e",
-            "testedCommit": "6f45416c6559ca67f43eb43b1689d339a6e8811e",
+            "implementationCommit": "ea835bf4ffcb6bbd396bcac956745d2bb7eed525",
+            "testedCommit": "ea835bf4ffcb6bbd396bcac956745d2bb7eed525",
             "workflowRunId": null,
             "artifactSha256": "sha256:bc32e7bd1482cc312211db9c08c1cea6d9cac6893c3f06c5aaa863c8cda4bf86",
             "platform": "darwin",
@@ -592,8 +609,8 @@
             "release_ready": false
           },
           "provenance_binding": {
-            "implementationCommit": "6f45416c6559ca67f43eb43b1689d339a6e8811e",
-            "testedCommit": "6f45416c6559ca67f43eb43b1689d339a6e8811e",
+            "implementationCommit": "ea835bf4ffcb6bbd396bcac956745d2bb7eed525",
+            "testedCommit": "ea835bf4ffcb6bbd396bcac956745d2bb7eed525",
             "workflowRunId": null,
             "artifactSha256": "sha256:a5f342724e4f7b7ae3e9d4c6f19793664abdce1a67a9043efa1b7fa0b61850a4",
             "platform": "linux",
@@ -682,8 +699,8 @@
             "release_ready": false
           },
           "provenance_binding": {
-            "implementationCommit": "6f45416c6559ca67f43eb43b1689d339a6e8811e",
-            "testedCommit": "6f45416c6559ca67f43eb43b1689d339a6e8811e",
+            "implementationCommit": "ea835bf4ffcb6bbd396bcac956745d2bb7eed525",
+            "testedCommit": "ea835bf4ffcb6bbd396bcac956745d2bb7eed525",
             "workflowRunId": null,
             "artifactSha256": "sha256:e58a5587f8f43526ff3e06ef0c9ec5368fc25d1a70f2c5482c29ea065137f7b8",
             "platform": "linux",
@@ -770,8 +787,8 @@
             "release_ready": false
           },
           "provenance_binding": {
-            "implementationCommit": "6f45416c6559ca67f43eb43b1689d339a6e8811e",
-            "testedCommit": "6f45416c6559ca67f43eb43b1689d339a6e8811e",
+            "implementationCommit": "ea835bf4ffcb6bbd396bcac956745d2bb7eed525",
+            "testedCommit": "ea835bf4ffcb6bbd396bcac956745d2bb7eed525",
             "workflowRunId": null,
             "artifactSha256": "sha256:609998186f03111f7ede8a333128111613602db13b989fc376d125ad4746b1c1",
             "platform": "win32",
@@ -831,7 +848,11 @@
             "forced_stop_resume",
             "stale_replay_rejection"
           ],
-          "smoke_evidence_path": ".brownie/release-evidence/artifacts/darwin-arm64/smoke-evidence.json"
+          "blockers": [
+            "downloaded_roundtrip_binding_not_satisfied",
+            "downloaded_roundtrip_binding_errors"
+          ],
+          "smoke_evidence_path": ".brownie/release-evidence/artifacts/darwin-arm64/runtime-journey-evidence.json"
         },
         {
           "path": ".brownie/release-evidence/artifacts/linux-arm64/brownie",
@@ -842,16 +863,16 @@
               "args": [
                 "--version"
               ],
-              "exit_code": 0,
-              "passed": true
+              "exit_code": null,
+              "passed": false
             },
             {
               "args": [
                 "help",
                 "run"
               ],
-              "exit_code": 0,
-              "passed": true
+              "exit_code": null,
+              "passed": false
             }
           ],
           "e2e_steps": [],
@@ -862,7 +883,11 @@
             "forced_stop_resume",
             "stale_replay_rejection"
           ],
-          "smoke_evidence_path": ".brownie/release-evidence/artifacts/linux-arm64/smoke-evidence.json"
+          "blockers": [
+            "downloaded_roundtrip_binding_not_satisfied",
+            "downloaded_roundtrip_binding_errors"
+          ],
+          "smoke_evidence_path": ".brownie/release-evidence/artifacts/linux-arm64/runtime-journey-evidence.json"
         },
         {
           "path": ".brownie/release-evidence/artifacts/linux-x64/brownie",
@@ -873,16 +898,16 @@
               "args": [
                 "--version"
               ],
-              "exit_code": 0,
-              "passed": true
+              "exit_code": null,
+              "passed": false
             },
             {
               "args": [
                 "help",
                 "run"
               ],
-              "exit_code": 0,
-              "passed": true
+              "exit_code": null,
+              "passed": false
             }
           ],
           "e2e_steps": [],
@@ -893,7 +918,11 @@
             "forced_stop_resume",
             "stale_replay_rejection"
           ],
-          "smoke_evidence_path": ".brownie/release-evidence/artifacts/linux-x64/smoke-evidence.json"
+          "blockers": [
+            "downloaded_roundtrip_binding_not_satisfied",
+            "downloaded_roundtrip_binding_errors"
+          ],
+          "smoke_evidence_path": ".brownie/release-evidence/artifacts/linux-x64/runtime-journey-evidence.json"
         },
         {
           "path": ".brownie/release-evidence/artifacts/win32-x64/brownie.exe",
@@ -904,16 +933,16 @@
               "args": [
                 "--version"
               ],
-              "exit_code": 0,
-              "passed": true
+              "exit_code": null,
+              "passed": false
             },
             {
               "args": [
                 "help",
                 "run"
               ],
-              "exit_code": 0,
-              "passed": true
+              "exit_code": null,
+              "passed": false
             }
           ],
           "e2e_steps": [],
@@ -924,7 +953,11 @@
             "forced_stop_resume",
             "stale_replay_rejection"
           ],
-          "smoke_evidence_path": ".brownie/release-evidence/artifacts/win32-x64/smoke-evidence.json"
+          "blockers": [
+            "downloaded_roundtrip_binding_not_satisfied",
+            "downloaded_roundtrip_binding_errors"
+          ],
+          "smoke_evidence_path": ".brownie/release-evidence/artifacts/win32-x64/runtime-journey-evidence.json"
         }
       ]
     },
@@ -932,15 +965,15 @@
       "status": "satisfied",
       "release_blocking": true,
       "path": ".brownie/release-evidence/SHA256SUMS",
-      "sha256": "sha256:806c997ba9362b9cfaeeb8b611c99c83e652516d0b5379451b2dca96e8cae46c",
+      "sha256": "sha256:35b9c862f03ba463453a540c0fb42da7ed6e92ecaf86a0eb593332ecdbad6ac9",
       "entries": [
         {
           "path": ".brownie/release-evidence/brownie-runtime-sbom.json",
-          "sha256": "sha256:5d02b7bcbe7858cf4a161492f3bb943949995617c283e2d438a552c33645d2f9"
+          "sha256": "sha256:0614d4888c18f8142d5db06c225d8445ecc9fe1f8df3c07dc4935f41900e9ead"
         },
         {
           "path": ".brownie/release-evidence/brownie-runtime-provenance.json",
-          "sha256": "sha256:338ad9bde58c90d094453081208f46416f1eec61a76540bbbff68cc40535726a"
+          "sha256": "sha256:6329f38cdff1c511bb121e1cd32bd65abd1e4c146dd9d6a9fadc911c5bf5ea78"
         },
         {
           "path": ".brownie/release-evidence/artifacts/darwin-arm64/brownie",
@@ -971,7 +1004,7 @@
       "status": "satisfied",
       "release_blocking": true,
       "path": ".brownie/release-evidence/brownie-runtime-provenance.json",
-      "sha256": "sha256:338ad9bde58c90d094453081208f46416f1eec61a76540bbbff68cc40535726a"
+      "sha256": "sha256:6329f38cdff1c511bb121e1cd32bd65abd1e4c146dd9d6a9fadc911c5bf5ea78"
     }
   },
   "fail_closed_reasons": [
