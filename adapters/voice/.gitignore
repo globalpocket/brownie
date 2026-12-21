@@ -1,0 +1,8 @@
+/target/
+__pycache__/
+*.wav
+*.pcm
+*.gguf
+*.onnx
+*.dylib
+*.so
