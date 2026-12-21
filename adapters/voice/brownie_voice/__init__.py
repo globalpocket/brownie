@@ -24,7 +24,9 @@ class Input:
             raise RuntimeError("concurrent microphone producers")
         self._feeding = True
         try:
-            pcm, gate = await self.vqe.enhance(mic, reference, playing)
+            pcm, gate = await self.vqe.enhance(
+                mic, reference, playing, on_failure=self.turns.invalidate
+            )
             if observe:
                 await observe(pcm, gate)
             self.turns.push(pcm, gate)
@@ -55,6 +57,8 @@ async def open_input(*, vqe_worker, vqe_model, vad_model, stt_worker, stt_model,
         await stt.open()
         yield Input(vqe, turns)
     finally:
+        turns.invalidate()
+
         async def cleanup():
             try:
                 await turns.close()

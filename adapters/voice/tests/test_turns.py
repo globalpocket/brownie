@@ -1,10 +1,13 @@
 """No hardware, third-party modules, microphone or network required."""
 import asyncio
+import sys
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import AsyncMock
 
 from brownie_voice import Input, VoiceBridge
-from brownie_voice.native import BYTES, ZERO
+from brownie_voice.native import BYTES, ZERO, Vqe, WorkerError
 from brownie_voice.turns import PREFIX, Turns
 
 AUDIO = b"\x08\x00" * 256
@@ -178,6 +181,73 @@ class TurnTests(unittest.IsolatedAsyncioTestCase):
             await Input(vqe, self.turns).feed(ZERO)
         with self.assertRaises(EOFError):
             await self.turns.event()
+
+    async def test_bad_gate_invalidates_text_before_worker_wait(self):
+        await self.check_vqe_failure(WorkerError)
+
+    async def test_stalled_pipe_invalidates_text_before_worker_wait(self):
+        await self.check_vqe_failure(TimeoutError)
+
+    async def check_vqe_failure(self, expected):
+        # Exercise the actual transport, including warmup and the normal deadline.
+        worker = Path(self.enterContext(TemporaryDirectory())) / "vqe.py"
+        worker.write_text(
+            "import sys\n"
+            "src, dst = sys.stdin.buffer, sys.stdout.buffer\n"
+            "src.read(1025)\n"
+            "dst.write(bytes(513))\n"
+            "dst.flush()\n"
+            "src.read(1025)\n"
+            f"if {expected is WorkerError}:\n"
+            "    dst.write(bytes([2]) + bytes(512))\n"
+            "    dst.flush()\n"
+            "src.read()\n", encoding="utf-8")
+        vqe = Vqe(sys.executable, worker)
+        self.addAsyncCleanup(vqe.close)
+        await vqe.open()
+        source = Input(vqe, self.turns)
+        proc = vqe._process
+        real_wait = proc.wait
+        waiting, finish = asyncio.Event(), asyncio.Event()
+        decoding, release = asyncio.Event(), asyncio.Event()
+        self.addCleanup(release.set)
+        self.addCleanup(finish.set)
+
+        async def delayed_wait():
+            waiting.set()
+            await finish.wait()
+            return await real_wait()
+
+        async def late_text(*_):
+            decoding.set()
+            try:
+                await release.wait()
+            except asyncio.CancelledError:
+                await release.wait()
+            return "stale"
+
+        proc.wait = delayed_wait
+        self.decoder.decode.side_effect = late_text
+        self.utterance()
+        await self.committed()
+        await asyncio.wait_for(decoding.wait(), 1)
+        recognition = self.turns._job
+        reader = asyncio.create_task(source.event())
+        feeder = asyncio.create_task(source.feed(ZERO))
+        try:
+            await asyncio.wait_for(waiting.wait(), 5)
+            # Finish recognition while close() is still waiting for the child.
+            release.set()
+            await asyncio.wait_for(recognition, 1)
+            with self.assertRaises(EOFError):
+                await asyncio.wait_for(reader, 1)
+        finally:
+            release.set()
+            finish.set()
+            with self.assertRaises(expected):
+                await feeder
+        self.assertIsNotNone(proc.returncode)
+        self.assertIsNone(vqe._process)
 
     async def test_no_split_commands_at_limit(self):
         self.feed(True, 1400)

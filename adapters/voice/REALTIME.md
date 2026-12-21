@@ -103,7 +103,9 @@ host must check speaker identity and permission before any response or action.
   A timeout, empty result or decoder error never produces a command.
   Cancelling a decode does not cancel a development task.
 - Exit the context on stream discontinuity, timeout, failure or disconnect.
-  Do not reconnect midway through a command. The queue holds at most 32
+  On a VQE transport failure the session discards queued events, cancels
+  recognition and wakes the reader with EOF before waiting for the worker
+  to exit. Do not reconnect midway through a command. The queue holds at most 32
   events. A stalled consumer invalidates the session. The host must discard
   pending approvals and queued playback on disconnect. Do not store PCM,
   transcripts or speaker state in logs or development-agent memory.

@@ -88,7 +88,7 @@ class Turns:
         if self._closed:
             return
         if self._events.full():
-            self._shutdown()
+            self.invalidate()
             raise BufferError("voice consumer stalled")
         self._events.put_nowait(dict(type=kind, item_id=self.item, **details))
 
@@ -120,7 +120,7 @@ class Turns:
     def _finished(self, job):
         self._tasks.discard(job)
         if not job.cancelled() and job.exception() is not None:
-            self._shutdown()
+            self.invalidate()
 
     async def _recognize(self, number, pcm):
         try:
@@ -217,7 +217,10 @@ class Turns:
     async def recv(self):
         return json.dumps(await self.event(), ensure_ascii=False)
 
-    def _shutdown(self):
+    def invalidate(self):
+        """End delivery immediately, before any worker cleanup can yield."""
+        if self._closed:
+            return
         self._closed = True
         for task in self._tasks:
             task.cancel()
@@ -229,5 +232,5 @@ class Turns:
         self._events.put_nowait(None)
 
     async def close(self):
-        self._shutdown()
+        self.invalidate()
         await asyncio.gather(*self._tasks, return_exceptions=True)

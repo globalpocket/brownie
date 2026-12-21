@@ -71,7 +71,7 @@ class Vqe(_Worker):
             await self.close()
             raise
 
-    async def enhance(self, mic, reference, playing, *, timeout=2):
+    async def enhance(self, mic, reference, playing, *, timeout=2, on_failure=None):
         if not (len(mic) == len(reference) == BYTES and type(playing) is bool):
             raise ValueError("expected two 16 ms PCM16 frames and a playback flag")
         proc = self._process
@@ -90,7 +90,13 @@ class Vqe(_Worker):
                     raise WorkerError("invalid VQE gate")
                 return data[1:], bool(data[0])
         except BaseException:
-            await self.close()
+            # Reaping the child yields to the decoder and event reader. The
+            # session must revoke pending transcripts before either can run.
+            try:
+                if on_failure is not None:
+                    on_failure()
+            finally:
+                await self.close()
             raise
 
 
