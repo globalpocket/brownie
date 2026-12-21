@@ -1,0 +1,18 @@
+[package]
+name = "brownie-voice"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+license = "Apache-2.0"
+publish = false
+
+# The optional adapter has its own lockfile and no effect on Core builds.
+[workspace]
+
+[features]
+localvqe = []
+
+[[bin]]
+name = "brownie-voice-vqe"
+path = "src/main.rs"
+required-features = ["localvqe"]
