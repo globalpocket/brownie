@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import ctypes as ct
 import datetime as dt
 import hashlib
 import json
@@ -9,6 +10,7 @@ import logging
 import os
 import re
 import sqlite3
+import sys
 import time
 import unicodedata
 from pathlib import Path
@@ -41,12 +43,104 @@ def stamp(t):
     return dt.datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M") if t else "未使用"
 
 
+# Use the macOS word tokenizer locally. The portable fallback still matches
+# exact kana spans and individual ideographs on other hosts.
+if sys.platform == "darwin":
+    cf = ct.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+    P = ct.c_void_p
+    N = ct.c_long
+
+    class Range(ct.Structure):
+        _fields_ = [("start", N), ("length", N)]
+
+    def bind(name, result, *args):
+        fn = getattr(cf, name)
+        fn.restype = result
+        fn.argtypes = args
+        return fn
+
+    string = bind("CFStringCreateWithCString", P, P, ct.c_char_p, N)
+    locale = bind("CFLocaleCreate", P, P, P)
+    make = bind("CFStringTokenizerCreate", P, P, P, Range, N, P)
+    advance = bind("CFStringTokenizerAdvanceToNextToken", N, P)
+    attr = bind("CFStringTokenizerCopyCurrentTokenAttribute", P, P, N)
+    span = bind("CFStringTokenizerGetCurrentTokenRange", Range, P)
+    read = bind("CFStringGetCString", ct.c_bool, P, ct.c_char_p, N, N)
+    release = bind("CFRelease", None, P)
+    encoding = 0x08000100
+    ja = string(None, b"ja", encoding)
+    loc = locale(None, ja)
+    release(ja)
+
+_SKIP = set(
+    "これ それ あれ この その あの そこ どこ です ます いる ある いた する した いつ でき できる 何 誰 どれ どの どう どんな なに なぜ ない たい ください お願い 教え てる さん ちゃん でした だっ まし こと もの いう 以前 前回 昨日 今回 今日 先日 について 質問 記憶 画面 内容 私 僕 話 覚え 使っ 確認 ブラウニー から まで けど ので ください あり なる ある だけ ですか 思い出し せる よう ますか".split()
+)
+
+
+def tokens(text):
+    if sys.platform != "darwin":
+        for word in re.findall(r"[一-龥々]|[ぁ-ん]{2,}", text):
+            yield word, ""
+        return
+    text = text.replace("\x00", " ")
+    raw = text.encode("utf-16-le")
+    value = string(None, text.encode(), encoding)
+    if not value:
+        return
+    tokenizer = make(None, value, Range(0, len(raw) // 2), 65536, loc)
+    try:
+        if not tokenizer:
+            return
+        while advance(tokenizer):
+            r = span(tokenizer)
+            word = raw[r.start * 2 : (r.start + r.length) * 2].decode("utf-16-le")
+            if word in _SKIP or not re.fullmatch(r"[ぁ-ん一-龥々ァ-ヶー]+", word):
+                continue
+            if len(word) < 2 and not re.search("[一-龥]", word):
+                continue
+            a = attr(tokenizer, 65536)
+            reading = ""
+            if a:
+                try:
+                    buf = ct.create_string_buffer(512)
+                    if read(a, buf, 512, encoding):
+                        reading = buf.value.decode()
+                finally:
+                    release(a)
+            yield word, reading
+    finally:
+        if tokenizer:
+            release(tokenizer)
+        release(value)
+
+
+def japanese(text):
+    result = []
+    for word, reading in tokens(text):
+        if word in _SKIP:
+            continue
+        result.append(word)
+        if re.fullmatch("[a-z]{3,}", reading):
+            result.append("zz" + reading + "zz")
+    return tuple(dict.fromkeys(result))
+
+
+def indexed(text):
+    return norm(text) + " " + " ".join(k for k in japanese(text) if k.startswith("zz"))
+
+
+def question(text):
+    return re.search(r"[?？]|(?:ですか|ますか|誰|なのは|でしたか)[。 ]*$", text)
+
+
 def terms(text):
     words = re.findall(
         r"[a-z0-9._-]+|[一-龥々]+|[ァ-ヶー]+", unicodedata.normalize("NFKC", text).lower()
     )
     ignore = {"前回", "昨日", "今日", "先日", "以前", "質問", "記憶", "内容", "確認", "ブラウニー"}
-    return list(dict.fromkeys(w for w in words if w not in ignore and len(w) >= 2))[:10]
+    result = [w for w in words if w not in ignore and w not in _SKIP and len(w) >= 2]
+    result.extend(japanese(text))
+    return list(dict.fromkeys(result))[:18]
 
 
 def enabled(root):
@@ -94,6 +188,14 @@ class Store:
 
     def bootstrap(self):
         with self.db() as c:
+            if not c.execute("SELECT 1 FROM settings WHERE key='readings-v1'").fetchone():
+                c.execute("BEGIN IMMEDIATE")
+                for r in c.execute("SELECT id,question,answer FROM episodes"):
+                    c.execute(
+                        "UPDATE lookup SET body=? WHERE rowid=?",
+                        (indexed(r["question"] + " " + r["answer"]), r["id"]),
+                    )
+                c.execute("INSERT OR IGNORE INTO settings VALUES('readings-v1','1')")
             if c.execute("SELECT 1 FROM settings WHERE key='imported'").fetchone():
                 return
             for scope in ("local", "remote"):
@@ -128,7 +230,9 @@ class Store:
             (sid, turn, t, q, a),
         )
         if row.rowcount:
-            c.execute("INSERT INTO lookup(rowid,body) VALUES(?,?)", (row.lastrowid, norm(q + " " + a)))
+            c.execute(
+                "INSERT INTO lookup(rowid,body) VALUES(?,?)", (row.lastrowid, indexed(q + " " + a))
+            )
             return row.lastrowid
 
     def delivered(self, sid, turn, q, a, refs, learn=True):
@@ -285,18 +389,40 @@ class Store:
         scores = []
 
         def rank(body):
-            key = norm(body)
-            return sum(min(10, len(w)) for w in words if w in key)
+            key = indexed(body)
+            return sum((2 if w.startswith("zz") else min(10, len(w))) for w in words if w in key)
 
         with self.db() as c:
-            for r in c.execute("SELECT * FROM facts"):
-                score = rank(r["body"])
+            # A pinned short reply can omit its subject. Only the immediately
+            # preceding question from this same session may supply that cue.
+            for r in c.execute("""SELECT f.*, e.question AS cue FROM facts f
+                    LEFT JOIN episodes e ON f.fixed=1 AND f.sid=e.sid AND e.turn=f.turn-1"""):
+                cue = r["cue"] or ""
+                linked = bool(
+                    cue
+                    and question(cue)
+                    and len(r["body"]) <= 100
+                    and re.search(r"(です|だよ|だ|でした)[。！! ]*$", r["body"])
+                )
+                direct = rank(cue) if linked else 0
+                score = rank(r["body"]) + direct
+                context = (
+                    "本人の質問「" + cue[:75] + "」への本人の回答「" + r["body"] + "」"
+                    if linked
+                    else "本人の記憶：" + r["body"]
+                )
                 if score and not resume:
                     scores.append(
                         (
-                            score + 3 + 20 * r["fixed"],
+                            score + (0 if linked and not direct else 3 + 20 * r["fixed"]),
                             r["changed"],
-                            dict(id=r["id"], body=r["body"], sid=r["sid"], fixed=r["fixed"]),
+                            dict(
+                                id=r["id"],
+                                body=r["body"],
+                                sid=r["sid"],
+                                fixed=r["fixed"],
+                                context=context,
+                            ),
                         )
                     )
             sql = "SELECT * FROM episodes WHERE sid!=?"
@@ -323,6 +449,15 @@ class Store:
                         params.append(w)
                 sql += " AND (" + " OR ".join(parts) + ")"
             for r in c.execute(sql + " ORDER BY at DESC LIMIT 150", params):
+                if (
+                    not resume
+                    and question(r["question"])
+                    and re.search(
+                        "持ち合わせ|わかりません|分かりません|ありませんでした|情報がありません",
+                        r["answer"],
+                    )
+                ):
+                    continue
                 score = rank(r["question"]) + rank(r["answer"]) / 2
                 if not (score or relative or resume):
                     continue
@@ -334,8 +469,12 @@ class Store:
                 ):
                     continue
                 body = stamp(r["at"]) + " 本人:" + r["question"][:95] + " 返答:" + r["answer"][:80]
+                if not question(r["question"]) and score:
+                    body = stamp(r["at"]) + " 本人の発言:" + r["question"][:145]
+                    score += 3
                 scores.append((0 if resume else score, r["at"], dict(body=body, sid=r["sid"])))
-        return [row for _, _, row in sorted(scores, key=lambda x: x[:2], reverse=True)[:3]]
+        best = [row for _, _, row in sorted(scores, key=lambda x: x[:2], reverse=True)[:3]]
+        return best
 
     def job(self):
         with self.db() as c:
@@ -677,7 +816,11 @@ class Conversation:
                 self.resume = ""
             if not reply:
                 self.last = q
-            return dict(private=self.private, direct=reply, context=[r["body"][:180] for r in self.refs])
+            return dict(
+                private=self.private,
+                direct=reply,
+                context=[r.get("context", r["body"])[:180] for r in self.refs],
+            )
         except (OSError, sqlite3.Error, ValueError, TimeoutError):
             LOG.warning("Owner memory unavailable")
             return dict(

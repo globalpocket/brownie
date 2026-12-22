@@ -2,6 +2,7 @@
 
 import asyncio
 import sqlite3
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -226,3 +227,35 @@ class RecallTests(unittest.TestCase):
         m = Conversation(self.s, "b")
         asyncio.run(m.prepare("覚えておいて。試験環境は青色です。", 1))
         self.assertEqual(self.s.entries()[0]["body"], "試験環境は青色です")
+
+    def test_single_character_subject(self):
+        self.s.delivered("a", 1, "庭には鳥と犬がいます", "承知しました", [])
+        self.assertTrue(self.s.search("犬といたのは？"))
+        self.assertFalse(self.s.search("猫といたのは？"))
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS Japanese readings")
+    def test_japanese_alternate_readings(self):
+        self.s.delivered("a", 1, "いぬとカラスがいます", "了解", [])
+        self.assertTrue(self.s.search("犬はどこ？"))
+        self.assertTrue(self.s.search("いぬは？"))
+        self.assertFalse(self.s.search("誰ですか？"))
+
+    def test_short_answer_is_bound_to_its_own_question(self):
+        self.s.delivered("x", 1, "集合場所はどこですか？", "まだ分かりません", [])
+        self.s.delivered("a", 1, "会議室はどこですか？", "不明です", [])
+        key = self.s.save("南館です", "a", 2)
+        refs = self.s.search("会議室は？", "new")
+        self.assertEqual(refs[0]["id"], key)
+        self.assertIn("会議室", refs[0]["context"])
+        self.assertFalse(any(r.get("id") == key for r in self.s.search("集合場所はどこ？")))
+
+    def test_existing_history_reindexed(self):
+        self.s.delivered("a", 1, "庭には犬がいます", "了解です", [])
+        with self.s.db() as c:
+            c.execute("UPDATE lookup SET body='old'")
+            c.execute("INSERT INTO settings VALUES('imported',1)")
+        self.s.bootstrap()
+        self.s.bootstrap()
+        with self.s.db() as c:
+            self.assertEqual(c.execute("SELECT count(*) FROM lookup").fetchone()[0], 1)
+            self.assertIn("犬", c.execute("SELECT body FROM lookup").fetchone()[0])
