@@ -36,6 +36,10 @@ BROWSER = (
 )
 DISPLAY = r"(?:表示|開い|ひらい|見せ|見たい|アクセス|移動|行っ|出し|出せ|見に|連れて|つない|映し|お願い|切り替え|見られ|開け)"
 PAGE = r"(?:公式|ホームページ|ページ|サイト|ウェブ|webサイト)"
+NEGATIVE = re.compile(
+    r"(?:て|で)(?:は|わ|も)?(?:いけな|いけません|だめ|ダメ|駄目|ほしくな|欲しくな|ほしくありま|欲しくありま)"
+    r"|禁止|(?:開|ひら)か(?:ず|ない|なく|ぬ)|表示し(?:なく|ません)|(?:開く|表示する|アクセスする)必要(?:は|が)?(?:ない|ありませ)"
+)
 BLOCK = re.compile(
     r'ないで|ほしくない|欲しくない|開かない|いらない|する必要|なくて|するな|やめ|不要|せず|しない|なくても|禁止|取消|やめ|しなく|無視|方法|仕方|もしも|仮に|だったら|たらどう|と言|って言|と書|「|」|[“”"<>;/{}]|送信|削除|消去|支払|購入|注文|ログイン|入力|インストール|ダウンロード|保存|投稿|パスワード|認証|実行|貼り付け|強制|シャットダウン|再起動|コマンド|シェル|メール|変更|アドレス|検索して送'
 )
@@ -100,6 +104,7 @@ def site_plan(text, current=None):
     q = clean(text)
     if (
         not q
+        or NEGATIVE.search(q)
         or BLOCK.search(q)
         or re.search(
             r"終了|閉じ|消し|とは|について|って何|どうや|[&$]|開いたら|してから.*(?:して|せて)",
@@ -201,7 +206,7 @@ class Context:
         """Ignore failed effects, the current app, and apps subsequently quit."""
         excluded = {front}
         for _, app, op, ok, _ in reversed(self.recent(n)):
-            if op == "quit_app":
+            if ok and op == "quit_app":
                 excluded.add(app)
             if ok and app not in excluded:
                 return app
@@ -266,7 +271,7 @@ class Context:
 def finish_request(text):
     """Return a requested effect only, never infer consent from page text."""
     q = clean(text)
-    if not q or BLOCK.search(q):
+    if not q or NEGATIVE.search(q) or BLOCK.search(q):
         return None
     q = re.sub(r"^(?:じゃあ|では|それでは|つぎに|次に|もう|あと)[、,]?", "", q)
     m = re.fullmatch(

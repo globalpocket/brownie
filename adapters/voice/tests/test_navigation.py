@@ -158,3 +158,23 @@ class Navigation(TestCase):
             ctx.pending = (1, 3, "choose", ("github.com", "apple.com"))
             self.assertEqual(ctx.confirm(2, q, 2), vc.Plan("cancel"))
             self.assertIsNone(ctx.confirm(2, "一番", 2))
+
+    def test_negative_modality(self):
+        for q in (
+            "Appleを開いてはいけない",
+            "Appleのサイトは開いてほしくありません",
+            "ブラウザでAppleのページを表示してはだめ",
+            "アップルにはアクセスしてはいけません",
+            "Appleの公式サイトを開く必要はありません",
+            "Appleを開かずに待って",
+        ):
+            self.assertIsNone(vc.site_plan(q))
+
+    def test_failed_quit_does_not_erase_the_last_success(self):
+        ctx = vc.Context()
+        ctx.remember(1, "preview", "launch", True)
+        ctx.remember(2, "notes", "launch", True)
+        ctx.remember(3, "notes", "quit_app", False)
+        self.assertEqual(ctx.prior_app(4, "safari"), "notes")
+        ctx.remember(4, "notes", "quit_app", True)
+        self.assertEqual(ctx.prior_app(5, "safari"), "preview")
