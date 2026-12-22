@@ -94,3 +94,5 @@ detector uses 512-sample windows, threshold 0.5, 200 ms minimum speech and
 650 ms minimum silence. The report contains aggregate counts only. This test
 measures segmentation. It cannot certify transcription, speaker identity,
 echo cancellation in a room or live interruption behavior.
+
+See [voice navigation candidates](NAVIGATION.md) for the optional host-side context helper.
